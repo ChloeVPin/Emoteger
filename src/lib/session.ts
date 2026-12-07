@@ -1,6 +1,7 @@
 import "server-only";
 import { EncryptJWT, jwtDecrypt } from "jose";
 import { cookies } from "next/headers";
+import { cache } from "react";
 import { env } from "./env";
 
 export const SESSION_COOKIE = "emoteger_session";
@@ -36,7 +37,8 @@ export async function sealSession(session: Session) {
     .encrypt(await key());
 }
 
-export async function getSession(): Promise<Session | null> {
+/** Cached per request: layouts, pages and metadata all read the same cookie once. */
+export const getSession = cache(async (): Promise<Session | null> => {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
   try {
@@ -47,7 +49,7 @@ export async function getSession(): Promise<Session | null> {
   } catch {
     return null;
   }
-}
+});
 
 export const sessionCookieOptions = (expiresAt: number) => ({
   httpOnly: true,

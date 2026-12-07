@@ -88,14 +88,14 @@ export function LibrarySkeleton({ section }: { section: Section }) {
 
   return (
     <div role="status" aria-label="Loading" className="contents">
-      <div className="sticky top-12 z-20 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-2 border-b border-line bg-bg px-3 py-2 lg:static lg:h-11 lg:flex-nowrap lg:py-0 lg:pr-2 lg:pl-4">
-        <div className="flex min-w-0 items-center gap-2 pr-1">
+      <div className="sticky top-(--appbar-h) z-20 flex h-11 shrink-0 items-center gap-1.5 border-b border-line bg-bg px-3 lg:static lg:pr-2 lg:pl-4">
+        <div className="hidden min-w-0 items-center gap-2 pr-1 sm:flex">
           <span aria-hidden className="shrink-0 text-fg-3">
             {sticker ? <StickerIcon /> : browse ? <CompassIcon /> : <SmileIcon />}
           </span>
           <span className="text-[13px] font-semibold">{title}</span>
         </div>
-        <div className="flex min-w-0 basis-full items-center gap-1.5 lg:flex-1 lg:basis-auto lg:justify-end">
+        <div className="flex min-w-0 flex-1 items-center gap-1.5 lg:justify-end">
           {browse ? <Block className="h-7 w-[112px] rounded-[7px]" /> : null}
           {browse ? <Block className="h-7 w-[124px] rounded-[7px]" /> : null}
           <Block className="h-7 min-w-0 flex-1 rounded-[7px] sm:max-w-56 lg:w-52 lg:flex-none" />
@@ -154,7 +154,7 @@ function ServerShellSkeleton({ section }: { section: Section }) {
         <Block className="size-5 rounded-[6px]" />
         <Block className="h-3 w-32 rounded-full" />
       </div>
-      <main className="flex min-w-0 flex-col bg-bg lg:my-2 lg:mr-2 lg:min-h-0 lg:overflow-hidden lg:rounded-[12px] lg:shadow-[0_0_0_1px_var(--color-line),0_1px_3px_oklch(0_0_0/0.3)]">
+      <main className="flex min-w-0 flex-col bg-bg lg:my-2 lg:mr-2 lg:min-h-0 lg:overflow-hidden lg:rounded-[12px] lg:shadow-(--shadow-panel)">
         <LibrarySkeleton section={section} />
       </main>
     </div>

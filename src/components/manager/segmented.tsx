@@ -30,14 +30,14 @@ export function Segmented<T extends string>({
       }}
       className="relative isolate inline-flex shrink-0 rounded-[8px] bg-raised p-0.5"
     >
-      <SegmentedControlIndicator className="pointer-events-none absolute top-(--segmented-control-indicator-top) left-(--segmented-control-indicator-left) z-0 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) rounded-concentric bg-[oklch(0.3_0.005_75)] shadow-[0_1px_2px_oklch(0_0_0/0.35)] transition-[left,top,width,height] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none" />
+      <SegmentedControlIndicator className="pointer-events-none absolute top-(--segmented-control-indicator-top) left-(--segmented-control-indicator-left) z-0 h-(--segmented-control-indicator-height) w-(--segmented-control-indicator-width) rounded-concentric bg-seg shadow-(--shadow-seg) transition-[left,top,width,height] duration-200 ease-[var(--ease-out)] motion-reduce:transition-none" />
       {options.map((o) => (
         <SegmentedControlItem
           key={o.value}
           value={o.value}
           className={`relative z-10 flex items-center gap-1 rounded-concentric text-[13px] ${
             size === "sm" ? "h-6 px-2" : "h-7 px-2.5"
-          } font-medium whitespace-nowrap text-fg-3 outline-offset-0 transition-colors duration-150 data-checked:text-fg [@media(hover:hover)]:hover:data-unchecked:text-fg-2`}
+          } font-medium whitespace-nowrap text-fg-3 outline-offset-0 data-checked:text-fg [@media(hover:hover)]:hover:data-unchecked:text-fg-2`}
         >
           {o.label}
           {o.meta ? (

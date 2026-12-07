@@ -14,13 +14,13 @@ const inter = Inter({
 export const metadata: Metadata = {
   title: { default: "Emoteger", template: "%s · Emoteger" },
   description: "Manage your Discord server's emotes.",
-  // Already dark: ask Dark Reader not to rewrite the page (it also breaks hydration).
+  // The palette is deliberate: ask Dark Reader not to rewrite the page (it also breaks hydration).
   other: { "darkreader-lock": "" },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#100f0d", // --color-bg
-  colorScheme: "dark",
+  themeColor: "#ffffff", // --color-bg
+  colorScheme: "light",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

@@ -21,7 +21,7 @@ const fmt = (ms: number) => {
 };
 
 const secondary =
-  "pressable h-8 rounded-concentric bg-raised text-[13px] font-medium transition-[filter,background-color] duration-150 [@media(hover:hover)]:hover:bg-[oklch(0.26_0.005_75)]";
+  "pressable h-8 rounded-concentric bg-raised text-[13px] font-medium [@media(hover:hover)]:hover:bg-hover";
 
 function Bar({ label, value, max, waiting }: { label: string; value: number; max: number; waiting: boolean }) {
   return (

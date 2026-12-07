@@ -35,7 +35,7 @@ const NAV: { section: Section; label: string; icon: React.ReactNode }[] = [
 ];
 
 const row =
-  "pressable flex h-7 w-full min-w-0 items-center justify-start gap-2 rounded-[6px] px-2 text-[13px] font-medium transition-[filter,background-color,color] duration-150";
+  "pressable flex h-7 w-full min-w-0 items-center justify-start gap-2 rounded-[6px] px-2 text-[13px] font-medium";
 
 function ServerMenu({ guild, guilds }: Pick<Shell, "guild" | "guilds">) {
   const section = useSection();
@@ -43,7 +43,7 @@ function ServerMenu({ guild, guilds }: Pick<Shell, "guild" | "guilds">) {
     <Menu>
       <MenuTrigger
         aria-label={`Switch server, ${guild.name}`}
-        className="pressable flex h-8 w-full min-w-0 items-center gap-2 rounded-[8px] px-1.5 text-left transition-[filter,background-color] duration-150 data-open:bg-hover [@media(hover:hover)]:hover:bg-hover"
+        className="pressable flex h-8 w-full min-w-0 items-center gap-2 rounded-[8px] px-1.5 text-left data-open:bg-hover [@media(hover:hover)]:hover:bg-hover"
       >
         <GuildIcon guild={guild} size={20} concentric />
         <span dir="auto" title={guild.name} className="min-w-0 flex-1 truncate text-[13px] font-semibold">
@@ -252,7 +252,7 @@ export function ServerShell({ children, ...props }: Shell & { children: React.Re
         <Sidebar {...props} />
       </aside>
       <MobileBar {...props} hidden={isDesktop} />
-      <main className="flex min-w-0 flex-col bg-bg lg:my-2 lg:mr-2 lg:min-h-0 lg:overflow-hidden lg:rounded-[12px] lg:shadow-[0_0_0_1px_var(--color-line),0_1px_3px_oklch(0_0_0/0.3)]">
+      <main className="flex min-w-0 flex-col bg-bg lg:my-2 lg:mr-2 lg:min-h-0 lg:overflow-hidden lg:rounded-[12px] lg:shadow-(--shadow-panel)">
         {children}
       </main>
       <CommandMenu guildId={props.guild.id} guilds={props.guilds} />

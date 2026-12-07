@@ -343,7 +343,7 @@ export function SearchButton({
 }) {
   return (
     <div
-      className={`group relative flex h-7 min-w-0 items-center rounded-[7px] bg-raised transition-[background-color] duration-150 hover:bg-overlay ${className}`}
+      className={`group relative flex h-7 min-w-0 items-center rounded-[7px] bg-raised hover:bg-overlay ${className}`}
     >
       <Button
         variant="ghost"

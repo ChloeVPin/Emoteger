@@ -738,13 +738,13 @@ export function Browse({
             everyone in your server.
           </AlertDialogDescription>
           <div className="mt-5 grid grid-cols-2 gap-2 rounded-concentric">
-            <AlertDialogClose className="pressable h-8 rounded-concentric bg-raised text-[13px] font-medium text-fg transition-[filter,background-color] duration-150">
+            <AlertDialogClose className="pressable h-8 rounded-concentric bg-raised text-[13px] font-medium text-fg">
               Cancel
             </AlertDialogClose>
             <AlertDialogClose
               value="confirm"
               data-agent-confirm="Shows adult (18+) emotes from emoji.gg"
-              className="pressable h-8 rounded-concentric bg-raised text-[13px] font-medium text-fg transition-[filter,background-color] duration-150"
+              className="pressable h-8 rounded-concentric bg-raised text-[13px] font-medium text-fg"
             >
               I&rsquo;m 18 or older
             </AlertDialogClose>

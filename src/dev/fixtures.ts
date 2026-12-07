@@ -126,7 +126,12 @@ export function devGuilds(set: DataSet): GuildSummary[] {
         ];
   const many =
     set === "huge"
-      ? Array.from({ length: 60 }, (_, i) => ({ id: String(900000000000001000 + i), name: `Community ${i + 1}`, icon: null, botInstalled: i % 3 !== 0 }))
+      ? Array.from({ length: 60 }, (_, i) => ({
+          id: (900000000000001000n + BigInt(i)).toString(),
+          name: `Community ${i + 1}`,
+          icon: null,
+          botInstalled: i % 3 !== 0,
+        }))
       : [];
   return [...base, ...extra, ...many];
 }

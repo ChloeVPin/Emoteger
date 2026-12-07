@@ -120,7 +120,7 @@ function EditRow({
               requestAnimationFrame(() => input.blur());
             }
           }}
-          className="-mx-1.5 h-8 w-[calc(100%+0.75rem)] rounded-[6px] bg-transparent px-1.5 text-ellipsis text-fg transition-[background-color,box-shadow] duration-150 placeholder:text-fg-3 hover:bg-hover focus:bg-raised focus:shadow-[inset_0_0_0_1.5px_var(--color-sun)] focus-visible:outline-none aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger)]"
+          className="-mx-1.5 h-8 w-[calc(100%+0.75rem)] rounded-[6px] bg-transparent px-1.5 text-ellipsis text-fg placeholder:text-fg-3 hover:bg-hover focus:bg-raised focus:shadow-[inset_0_0_0_1.5px_var(--color-sun)] focus-visible:outline-none aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger)]"
         />
         {!ok ? (
           <FieldError match className="pb-1 text-[12px] text-danger">
@@ -230,7 +230,7 @@ export function Inspector({
               requestAnimationFrame(() => input.blur());
             }
           }}
-          className="display -mx-2 h-8 w-[calc(100%+1rem)] rounded-[8px] bg-transparent px-2 pr-8 text-[15px] font-semibold text-ellipsis transition-[background-color,box-shadow] duration-150 enabled:hover:bg-hover focus:bg-raised focus:shadow-[inset_0_0_0_1.5px_var(--color-sun)] focus-visible:outline-none aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger)]"
+          className="display -mx-2 h-8 w-[calc(100%+1rem)] rounded-[8px] bg-transparent px-2 pr-8 text-[15px] font-semibold text-ellipsis enabled:hover:bg-hover focus:bg-raised focus:shadow-[inset_0_0_0_1.5px_var(--color-sun)] focus-visible:outline-none aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger)]"
         />
         {saving ? <span aria-hidden className="spinner absolute top-4 right-0 !size-3.5 -translate-y-1/2" /> : null}
         {dirty && !valid ? (

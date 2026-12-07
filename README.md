@@ -4,7 +4,7 @@
 
 Manage your Discord server's emotes and stickers from the web.
 
-![The emote library, with the inspector open on one emote](docs/screenshot.jpg)
+![The emote library](docs/screenshot.jpg)
 
 Self-hosted: you run it with your own Discord application and bot.
 

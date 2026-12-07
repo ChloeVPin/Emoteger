@@ -299,9 +299,9 @@ export function Library({
   });
 
   const filterOptions = [
-    { value: "all" as const, label: "All" },
-    { value: "static" as const, label: "Static" },
-    { value: "animated" as const, label: "Animated" },
+    { value: "all" as const, label: "All", meta: String(counts.all) },
+    { value: "static" as const, label: "Static", meta: String(counts.static) },
+    { value: "animated" as const, label: "Animated", meta: String(counts.animated) },
   ];
 
   const labelTitle = kind === "sticker" ? "Stickers" : "Emotes";
@@ -518,7 +518,7 @@ function Sheet({
               closeAction={
                 <DrawerClose
                   aria-label="Close details"
-                  className="pressable absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-concentric text-fg-3 transition-[filter,background-color,color] duration-150 [@media(hover:hover)]:hover:bg-hover [@media(hover:hover)]:hover:text-fg"
+                  className="pressable absolute top-1.5 right-1.5 grid size-7 place-items-center rounded-concentric text-fg-3 [@media(hover:hover)]:hover:bg-hover [@media(hover:hover)]:hover:text-fg"
                 >
                   <CloseIcon size={14} />
                 </DrawerClose>

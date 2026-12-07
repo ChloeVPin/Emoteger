@@ -6,7 +6,7 @@ type Size = "md" | "lg";
 
 const base =
   "pressable inline-flex items-center justify-center gap-1.5 font-medium whitespace-nowrap " +
-  "transition-[filter,background-color,color] duration-150 disabled:opacity-50 disabled:pointer-events-none " +
+  "disabled:opacity-50 disabled:pointer-events-none " +
   "data-disabled:opacity-50 data-disabled:pointer-events-none data-pending:opacity-65";
 
 const variants: Record<Variant, string> = {

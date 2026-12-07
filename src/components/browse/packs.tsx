@@ -136,7 +136,7 @@ export function PackDetails({
                   href={item.page}
                   target="_blank"
                   rel="noreferrer"
-                  className="grid aspect-square place-items-center rounded-[8px] bg-bg transition-colors duration-150 hover:bg-raised"
+                  className="grid aspect-square place-items-center rounded-[8px] bg-bg hover:bg-raised"
                 >
                   <img
                     src={item.preview}

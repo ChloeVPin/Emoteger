@@ -10,7 +10,7 @@ import type { Item } from "./types";
 const tileClass =
   "tile group relative flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-tile px-1 pt-2 pb-1.5 outline-offset-0";
 
-const labelClass = "w-full truncate text-center text-[11px] leading-[14px] text-fg-3 transition-colors duration-120";
+const labelClass = "w-full truncate text-center text-[11px] leading-[14px] text-fg-3";
 
 export function middle(name: string, max = 13) {
   if (name.length <= max) return name;
@@ -32,6 +32,8 @@ export const Tile = memo(function Tile({
   cfg: KindConfig;
 }) {
   const [hover, setHover] = useState(false);
+  // The animated frame loads on hover; keep the still visible until it's ready so it never flashes empty.
+  const [animatedReady, setAnimatedReady] = useState(false);
   const sticker = cfg.kind === "sticker";
   const uploading = item.status === "uploading";
   const src = item.preview ?? cfg.imageUrl(item, sticker ? 160 : 96);
@@ -67,10 +69,18 @@ export const Tile = memo(function Tile({
               draggable={false}
               className={`${img} transition-opacity duration-200 ${uploading ? "opacity-40" : ""} ${
                 item.available ? "" : "opacity-40 grayscale"
-              } ${play ? "invisible" : ""}`}
+              } ${play && animatedReady ? "invisible" : ""}`}
             />
           )}
-          {play ? <img src={cfg.imageUrl(item, 96, true) ?? ""} alt="" draggable={false} className={`absolute ${img}`} /> : null}
+          {play ? (
+            <img
+              src={cfg.imageUrl(item, 96, true) ?? ""}
+              alt=""
+              draggable={false}
+              onLoad={() => setAnimatedReady(true)}
+              className={`absolute ${img} transition-opacity duration-150 ${animatedReady ? "opacity-100" : "opacity-0"}`}
+            />
+          ) : null}
           {uploading ? <span aria-hidden className="spinner absolute" /> : null}
         </span>
         <span className={`${labelClass} group-aria-pressed:text-fg group-data-pressed:text-fg`}>
@@ -91,7 +101,7 @@ export function AddTile({ onClick, noun, large = false }: { onClick: () => void;
         className={`${tileClass} !h-auto !bg-transparent !font-normal`}
       >
         <span className={`grid w-full place-items-center ${large ? "h-20" : "h-11"}`}>
-          <span className="grid size-10 place-items-center rounded-full text-fg-3 shadow-[inset_0_0_0_1px_var(--color-line-strong)] transition-colors duration-150 group-hover:text-fg-2">
+          <span className="grid size-10 place-items-center rounded-full text-fg-3 shadow-[inset_0_0_0_1px_var(--color-line-strong)] group-hover:text-fg-2">
             <PlusIcon size={16} />
           </span>
         </span>
