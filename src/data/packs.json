@@ -465,15 +465,6 @@
       },
       {
         "source": "emojigg",
-        "id": "3077",
-        "name": "blobhang",
-        "animated": true,
-        "preview": "https://cdn3.emoji.gg/emojis/blobhang.gif",
-        "author": "Admin",
-        "page": "https://emoji.gg/emoji/blobhang"
-      },
-      {
-        "source": "emojigg",
         "id": "888",
         "name": "blobshake",
         "animated": true,

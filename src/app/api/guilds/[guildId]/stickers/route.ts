@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { assertGuildAccess, createSticker, isSnowflake } from "@/lib/discord";
-import { errorResponse, readJson, signedOut } from "@/lib/http";
+import { errorResponse, rateHeaders, readJson, signedOut } from "@/lib/http";
 import { stickerRules } from "@/lib/names";
+import { once, onceKey } from "@/lib/once";
 import { getSession } from "@/lib/session";
 
 const MAX_BYTES = 512 * 1024;
@@ -33,14 +34,17 @@ export async function POST(request: Request, ctx: RouteContext<"/api/guilds/[gui
 
     const type = match[1] === "gif" ? "image/gif" : "image/png";
     const file = new Blob([bytes], { type });
-    const { sticker } = await createSticker(
-      guildId,
-      { name, description, tags },
-      file,
-      `sticker.${match[1] === "gif" ? "gif" : "png"}`,
-      session.user.username,
+    const { sticker, rate } = await once(onceKey(request, session.user.id, guildId), () =>
+      createSticker(
+        guildId,
+        { name, description, tags },
+        file,
+        `sticker.${match[1] === "gif" ? "gif" : "png"}`,
+        session.user.username,
+        { retry: false },
+      ),
     );
-    return NextResponse.json(sticker, { status: 201 });
+    return NextResponse.json(sticker, { status: 201, headers: rateHeaders(rate) });
   } catch (error) {
     return errorResponse(error);
   }

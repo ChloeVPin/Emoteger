@@ -23,7 +23,7 @@ export async function GET(request: Request) {
 
   try {
     if (url.searchParams.get("categories") === "1") {
-      return NextResponse.json(await emojiggCategories(), { headers: { "Cache-Control": "private, max-age=3600" } });
+      return NextResponse.json(await emojiggCategories(), { headers: { "Cache-Control": "private, max-age=60" } });
     }
     const result =
       source === "7tv"

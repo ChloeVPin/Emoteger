@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { exchangeCode, getCurrentUser } from "@/lib/discord";
+import { DiscordError, SignInError, exchangeCode, getCurrentUser } from "@/lib/discord";
 import { appOrigin } from "@/lib/http";
 import { SESSION_COOKIE, STATE_COOKIE, sealSession, sessionCookieOptions } from "@/lib/session";
 
@@ -34,6 +34,7 @@ export async function GET(request: Request) {
     return response;
   } catch (error) {
     console.error(error);
-    return NextResponse.redirect(`${origin}/?error=exchange`);
+    const reason = error instanceof SignInError ? error.reason : error instanceof DiscordError && error.status >= 500 ? "no-answer" : "exchange";
+    return NextResponse.redirect(`${origin}/?error=${reason}`);
   }
 }

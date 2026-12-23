@@ -70,7 +70,7 @@ export const PACKS: PackSpec[] = [
       { label: "Emojipedia: RIP Blobs", url: "https://blog.emojipedia.org/rip-blobs-google-redesigns-emojis/" },
     ],
     items: [
-      "partyblob", "blobaww", "BlobLove", "blobkiss", "blobowo", "blobevil", "blobcorn", "blobnomcookie", "blobhang",
+      "partyblob", "blobaww", "BlobLove", "blobkiss", "blobowo", "blobevil", "blobcorn", "blobnomcookie",
       "blobshake", "blobspearpeek", "blobhyperthink", "BlobbleWobble", "BlobKittenKnife", "ablobaww2",
     ],
   },

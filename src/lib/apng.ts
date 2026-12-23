@@ -1,11 +1,10 @@
 import "server-only";
 import { GIFEncoder, applyPalette, quantize } from "gifenc";
 import UPNG from "upng-js";
+import { HttpError } from "./http";
 
-/** True when PNG bytes carry an animation chunk. */
-export function isApng(bytes: Buffer) {
-  return bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) && bytes.includes("acTL");
-}
+/** Decoded frames sit in memory at 4 bytes a pixel, so a small file can still be huge. */
+const MAX_PIXELS = 40_000_000;
 
 /**
  * Discord only animates emotes stored as GIF (or WebP), so an animated PNG is re-encoded
@@ -14,6 +13,7 @@ export function isApng(bytes: Buffer) {
  */
 export function apngToGif(bytes: Buffer) {
   const img = UPNG.decode(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+  if (img.width * img.height * img.frames.length > MAX_PIXELS) throw new HttpError(422, "Animation is too large to convert");
   const frames = UPNG.toRGBA8(img);
   const gif = GIFEncoder();
   frames.forEach((frame, i) => {

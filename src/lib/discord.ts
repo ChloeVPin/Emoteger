@@ -1,5 +1,6 @@
 import "server-only";
 import { env } from "./env";
+import { problemDigest } from "./problem";
 import type { Emote, GuildDetail, GuildSummary, Sticker, StickerFormat } from "./types";
 
 const API = "https://discord.com/api/v10";
@@ -15,6 +16,9 @@ const STICKER_LIMITS = [5, 15, 30, 60] as const;
 /** Longest 429 we wait out on the server; longer waits go back to the client as a 429. */
 const MAX_RETRY_WAIT = 10;
 
+/** Discord normally answers in well under a second; past this it isn't going to. */
+const TIMEOUT = 20_000;
+
 /** Discord ids are numeric snowflakes. Checked before an id from a URL goes into an API path. */
 export const isSnowflake = (id: string) => /^\d{17,20}$/.test(id);
 
@@ -24,10 +28,14 @@ export class DiscordError extends Error {
     message: string,
     /** Seconds Discord asked us to wait, on 429s. */
     public retryAfter?: number,
+    /** Tells the error page what went wrong, see problem.ts. */
+    public digest?: string,
   ) {
     super(message);
   }
 }
+
+const noAnswer = () => new DiscordError(504, "Discord didn't answer", undefined, problemDigest("no-answer"));
 
 /** Discord's bucket state after a request, read from its X-RateLimit headers. */
 export type RateState = { remaining: number | null; resetAfter: number | null };
@@ -46,7 +54,14 @@ type RequestOptions = {
   onRate?: (rate: RateState) => void;
 };
 
-async function request<T>(
+function request<T>(...args: Parameters<typeof send>): Promise<T> {
+  return send<T>(...args).catch((error: unknown) => {
+    // Our own errors pass through. What's left is a dropped connection or a timeout.
+    throw error instanceof DiscordError || (error instanceof Error && "digest" in error) ? error : noAnswer();
+  });
+}
+
+async function send<T>(
   path: string,
   auth: string,
   init: RequestInit = {},
@@ -63,6 +78,7 @@ async function request<T>(
       ...init.headers,
     },
     cache: "no-store",
+    signal: AbortSignal.timeout(TIMEOUT),
   });
 
   opts.onRate?.(readRate(res));
@@ -72,9 +88,14 @@ async function request<T>(
     const retryAfter = body.retry_after ?? Number(res.headers.get("retry-after") ?? 1);
     if (opts.retry !== false && attempt < 3 && retryAfter <= MAX_RETRY_WAIT) {
       await new Promise((r) => setTimeout(r, Math.ceil(retryAfter * 1000)));
-      return request<T>(path, auth, init, opts, attempt + 1);
+      return send<T>(path, auth, init, opts, attempt + 1);
     }
-    throw new DiscordError(429, "Discord is rate limiting this server", retryAfter);
+    throw new DiscordError(
+      429,
+      "Discord is rate limiting this server",
+      retryAfter,
+      problemDigest("rate-limit", String(Math.ceil(retryAfter))),
+    );
   }
 
   if (!res.ok) {
@@ -85,6 +106,7 @@ async function request<T>(
     const detail = body?.errors
       ? Object.values(body.errors).flatMap((e) => e._errors?.map((x) => x.message) ?? [])[0]
       : undefined;
+    if (res.status >= 500) throw noAnswer();
     throw new DiscordError(res.status, detail ?? body?.message ?? res.statusText);
   }
 
@@ -96,7 +118,7 @@ const bot = <T>(path: string, init?: RequestInit, opts?: RequestOptions) =>
     // A 401 here means BOT_TOKEN is wrong, not that the user's session expired, so it
     // mustn't look like one (that would sign the user out).
     if (error instanceof DiscordError && error.status === 401) {
-      throw new DiscordError(502, "Discord rejected the bot token. Check BOT_TOKEN.");
+      throw new DiscordError(502, "Discord rejected the bot token. Check BOT_TOKEN.", undefined, problemDigest("bot-token"));
     }
     throw error;
   });
@@ -125,6 +147,13 @@ export function botInviteUrl(guildId: string) {
   return `https://discord.com/oauth2/authorize?${params}`;
 }
 
+/** Why a sign-in failed, as a key the sign-in page has words for. */
+export class SignInError extends Error {
+  constructor(public reason: "client" | "redirect" | "exchange" | "no-answer") {
+    super(`Sign-in failed: ${reason}`);
+  }
+}
+
 export async function exchangeCode(code: string, redirectUri: string) {
   const res = await fetch(`${API}/oauth2/token`, {
     method: "POST",
@@ -137,9 +166,16 @@ export async function exchangeCode(code: string, redirectUri: string) {
       client_secret: env.clientSecret,
     }),
     cache: "no-store",
-    signal: AbortSignal.timeout(15_000),
+    signal: AbortSignal.timeout(TIMEOUT),
+  }).catch(() => {
+    throw new SignInError("no-answer");
   });
-  if (!res.ok) throw new DiscordError(res.status, "Token exchange failed");
+  if (!res.ok) {
+    const body = (await res.json().catch(() => null)) as { error?: string; error_description?: string } | null;
+    if (body?.error === "invalid_client") throw new SignInError("client");
+    if (body?.error_description?.includes("redirect_uri")) throw new SignInError("redirect");
+    throw new SignInError(res.status >= 500 ? "no-answer" : "exchange");
+  }
   return (await res.json()) as { access_token: string; expires_in: number };
 }
 

@@ -1,4 +1,5 @@
 import "server-only";
+import { env } from "../env";
 import type { CatalogCategory, CatalogItem, CatalogPage } from "../types";
 import { diskJson } from "./disk";
 import { animatedOf, ensureHealthLoaded, isDead, sweep } from "./health";
@@ -18,7 +19,8 @@ const PAGE = 60;
   - NEVER: removed from every view, including NSFW. Anything sexualising minors, slurs, hate
     symbols and self-harm. Hidden even in the NSFW category.
   - ADULT: sexual terms. emoji.gg's own NSFW category misses many of these (they sit in Anime,
-    Meme, Other), so they're moved into NSFW, which only shows after an 18+ confirmation.
+    Meme, Other), so they're moved into NSFW. That category is off unless ADULT_EMOTES is set,
+    and even then only shows after an 18+ confirmation.
   Both are heuristics and err toward hiding.
 */
 const NEVER = new RegExp(
@@ -108,7 +110,7 @@ export async function emojiggCategories(): Promise<CatalogCategory[]> {
     .filter((c) => Number(c.id) !== NSFW_CATEGORY && counts.get(c.id))
     .map((c) => ({ ...c, count: counts.get(c.id)! }));
   // NSFW always sits last, and is marked so the client asks for an 18+ confirmation first.
-  return adult ? [...safe, { id: String(NSFW_CATEGORY), name: "NSFW", count: adult, adult: true }] : safe;
+  return adult && env.adultEmotes ? [...safe, { id: String(NSFW_CATEGORY), name: "NSFW", count: adult, adult: true }] : safe;
 }
 
 export async function searchEmojigg(opts: {
@@ -121,7 +123,7 @@ export async function searchEmojigg(opts: {
 }): Promise<CatalogPage> {
   const nsfw = opts.category === String(NSFW_CATEGORY);
   // Adult emotes only ever appear inside the NSFW category, and only when explicitly allowed.
-  if (nsfw && !opts.adult) return { items: [], nextPage: null };
+  if (nsfw && !(opts.adult && env.adultEmotes)) return { items: [], nextPage: null };
   const [all] = await Promise.all([load().entries, ensureHealthLoaded()]);
   const q = opts.q.trim().toLowerCase();
   // The extension is only a guess (some ".png" files are animated); trust the file once checked.
@@ -154,7 +156,7 @@ export async function searchEmojigg(opts: {
 /** Resolves an id from our own copy of the catalog, never a caller-supplied URL. */
 export async function emojiggImage(id: string) {
   const entry = (await load().entries).find((e) => e.id === id);
-  if (!entry) return null;
+  if (!entry || (entry.adult && !env.adultEmotes)) return null;
   return { name: entry.name, animated: animatedOf(`emojigg:${entry.id}`) ?? entry.animated, urls: [entry.image] };
 }
 
