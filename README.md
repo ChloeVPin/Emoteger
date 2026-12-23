@@ -1,36 +1,43 @@
-<img src="public/logo.png" alt="Emoteger" width="64">
+<img src="public/logo.png" alt="" width="64">
 
 # Emoteger
 
 Manage your Discord server's emotes and stickers from the web.
 
-![The emote library](docs/screenshot.jpg)
+![Emoteger showing a server's emotes, with three selected to download or delete](docs/library.webp)
 
-Self-hosted: you run it with your own Discord application and bot.
+Upload, rename, download and delete, one at a time or many at once. Add more from emoji.gg, 7TV, Noto and Fluent Emoji.
 
-## Run
+## Try it
+
+You need [Bun](https://bun.sh) 1.4 or newer.
 
 ```sh
 git clone https://github.com/ChloeVPin/Emoteger.git
 cd Emoteger
-cp .env.example .env   # fill in the Discord values
 bun install
 bun dev
 ```
 
-Open [localhost:3000](http://localhost:3000). Bun 1.4 or newer is required. If you also have Node installed, it must be 20.9 or newer.
+Open [localhost:3000/dev](http://localhost:3000/dev) to look around with a made-up server. No Discord account needed.
 
-Discord setup, bot permissions, and deployment are in [docs/discord-setup.md](docs/discord-setup.md).
+## Use it with your server
 
-## Scripts
+You run Emoteger yourself, with your own Discord application and bot. [Set those up first](docs/discord-setup.md), then:
 
 ```sh
-bun dev             # development server
-bun run build       # production build
-bun start           # production server
-bun run typecheck   # generate route types, then type check
-bun run packs       # rebuild src/data/packs.json from scripts/packs/spec.ts
+cp .env.example .env   # fill in the values from Discord
+bun dev
 ```
+
+Open [localhost:3000](http://localhost:3000) and sign in.
+
+emoji.gg's 18+ category is hidden unless you set `ADULT_EMOTES=1` in `.env`.
+
+## More
+
+- [Discord setup and deployment](docs/discord-setup.md)
+- [Working on Emoteger](docs/development.md)
 
 ## Credits
 

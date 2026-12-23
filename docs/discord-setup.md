@@ -44,3 +44,10 @@ bun start              # listens on port 3000, set PORT to change it
 - Behind a reverse proxy, set `APP_URL` to the public URL (for example `https://emotes.example.com`, no trailing slash). It builds the OAuth redirect, so it has to match what you added in the Developer Portal.
 - Changing `SESSION_SECRET` signs everyone out.
 - The app writes a catalog cache to `.cache/` in the working directory. It is safe to delete, but keep it on a persistent disk if you can: when a source is down, the last good copy is served instead of an error.
+
+## If something is wrong
+
+- **"Setup isn't finished"** lists the values missing from `.env`. Restart Emoteger after changing it.
+- **"Discord doesn't recognize this app"**: `CLIENT_ID` and `CLIENT_SECRET` have to come from the same application. Resetting the secret in the Developer Portal makes the old one stop working.
+- **"Discord doesn't know this address"**: add the exact callback URL under **OAuth2 → Redirects**, and check `APP_URL`.
+- **"Discord rejected the bot token"**: copy `BOT_TOKEN` again from the **Bot** page.
