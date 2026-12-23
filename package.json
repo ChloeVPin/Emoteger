@@ -20,6 +20,7 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "next typegen && tsc --noEmit",
+    "test": "bun test tests/client && bun test --conditions react-server tests/server",
     "packs": "bun scripts/packs/build.ts"
   },
   "dependencies": {
