@@ -4,7 +4,7 @@ import { GuildIcon } from "./avatar";
 import { Button } from "./button";
 import { ArrowRightIcon, ArrowUpRightIcon } from "./icons";
 
-const group = "rounded-[18px] bg-surface p-1.5";
+const group = "rounded-lg bg-surface p-1.5";
 const row = "flex h-11 min-w-0 items-center gap-3 rounded-concentric pr-2 pl-1.5";
 
 export function ServerList({ guilds, inviteUrl }: { guilds: GuildSummary[]; inviteUrl: (id: string) => string }) {
@@ -26,8 +26,8 @@ export function ServerList({ guilds, inviteUrl }: { guilds: GuildSummary[]; invi
                 render={<Link href={`/servers/${g.id}`} />}
                 className={`${row} group !h-11 w-full !justify-start !gap-3 !pr-2 !pl-1.5 !text-fg`}
               >
-                <GuildIcon guild={g} size={32} concentric />
-                <span dir="auto" title={g.name} className="min-w-0 flex-1 truncate text-left text-[14px] font-medium">
+                <GuildIcon guild={g} size={32} />
+                <span dir="auto" title={g.name} className="min-w-0 flex-1 truncate text-left text-sm font-medium">
                   {g.name}
                 </span>
                 <ArrowRightIcon
@@ -42,19 +42,19 @@ export function ServerList({ guilds, inviteUrl }: { guilds: GuildSummary[]; invi
 
       {pending.length ? (
         <section>
-          <h2 className="mb-2 px-3 text-[12px] font-medium text-fg-3">Not added yet</h2>
+          <h2 className="mb-2 px-3 text-xs font-medium text-fg-3">Not added yet</h2>
           <ul className={group}>
             {pending.map((g) => (
               <li key={g.id} className={row}>
-                <GuildIcon guild={g} size={32} concentric className="opacity-60 saturate-0" />
-                <span dir="auto" title={g.name} className="min-w-0 flex-1 truncate text-[14px] text-fg-2">
+                <GuildIcon guild={g} size={32} className="opacity-60 saturate-0" />
+                <span dir="auto" title={g.name} className="min-w-0 flex-1 truncate text-sm text-fg-2">
                   {g.name}
                 </span>
                 <Button
                   variant="ghost"
                   render={<a href={inviteUrl(g.id)} target="_blank" rel="noreferrer" />}
                   aria-label={`Add Emoteger to ${g.name}`}
-                  className="!h-7 shrink-0 !gap-1 !rounded-[7px] !pr-1.5 !pl-2.5 !text-[12px]"
+                  className="!h-7 shrink-0 !gap-1 !rounded-md !pr-1.5 !pl-2.5 !text-xs"
                 >
                   Add
                   <ArrowUpRightIcon size={13} className="text-fg-3" />

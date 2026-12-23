@@ -39,14 +39,3 @@ export function avatarUrl(user: { id: string; avatar: string | null }, size = 64
 export function emoteMarkdown(e: { id: string; name: string; animated: boolean }) {
   return `<${e.animated ? "a" : ""}:${e.name}:${e.id}>`;
 }
-
-/** Discord-style acronym from grapheme clusters, so emoji and accents never split. */
-export function initials(name: string, max = 2) {
-  const seg = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-  const words = name.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}\p{Extended_Pictographic}]/u.test(w));
-  const first = (w: string) => seg.segment(w)[Symbol.iterator]().next().value?.segment ?? "";
-  const lead = words[0] ? first(words[0]) : "";
-  // An emoji-led name reads best as just the emoji, like Discord's own fallback.
-  if (/\p{Extended_Pictographic}/u.test(lead)) return lead;
-  return words.slice(0, max).map(first).join("") || "?";
-}

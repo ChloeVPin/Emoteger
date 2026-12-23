@@ -1,7 +1,6 @@
 "use client";
 
 import { toast } from "@ui-sdk/react/toast";
-import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { CheckIcon } from "../icons";
 
@@ -19,19 +18,11 @@ export function useFlash() {
 
 export function SwapIcon({ done, icon }: { done: boolean; icon: React.ReactNode }) {
   return (
-    <span className="relative grid size-4 shrink-0 place-items-center">
-      <AnimatePresence initial={false} mode="popLayout">
-        <motion.span
-          key={done ? "done" : "idle"}
-          initial={{ opacity: 0, scale: 0.5 }}
-          animate={{ opacity: 1, scale: 1 }}
-          exit={{ opacity: 0, scale: 0.5 }}
-          transition={{ type: "spring", bounce: 0, duration: 0.2 }}
-          className={`grid place-items-center ${done ? "text-fg" : ""}`}
-        >
-          {done ? <CheckIcon /> : icon}
-        </motion.span>
-      </AnimatePresence>
+    <span className="grid size-4 shrink-0 place-items-center *:col-start-1 *:row-start-1 *:transition-[opacity,scale] *:duration-150 motion-reduce:*:transition-none">
+      <span className={done ? "scale-50 opacity-0" : ""}>{icon}</span>
+      <span className={`text-fg ${done ? "" : "scale-50 opacity-0"}`}>
+        <CheckIcon />
+      </span>
     </span>
   );
 }

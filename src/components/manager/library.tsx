@@ -1,32 +1,39 @@
 "use client";
 
 import { Drawer, DrawerBackdrop, DrawerClose, DrawerContent, DrawerTitle, createDrawerController } from "@ui-sdk/react/drawer";
-import { FileInput, FileInputTrigger, createFileInputController } from "@ui-sdk/react/file-input";
+import { FileInput, createFileInputController } from "@ui-sdk/react/file-input";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
 import { toast } from "@ui-sdk/react/toast";
-import { AnimatePresence, motion } from "motion/react";
 import Link from "next/link";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import type { SessionUser } from "@/lib/session";
 import type { AssetKind, GuildDetail } from "@/lib/types";
 import { Button } from "../button";
 import { PAGE_COMMAND, type PageCommand, SearchButton, commandMenu } from "../command-menu";
-import { CloseIcon, MoreIcon, PlusIcon, SmileIcon, StickerIcon, TrashIcon, UploadIcon } from "../icons";
-import { Menu, MenuContent, MenuItem, MenuItemIcon, MenuTrigger, itemClass, popupClass } from "../menu";
-import { PageHeader, headerButton } from "../page-header";
+import { CloseIcon, DownloadIcon, PlusIcon, SmileIcon, StickerIcon, TrashIcon } from "../icons";
+import { PageBody, PageHeader, headerSearch, tileColumns } from "../page";
+import { SelectionBar } from "../picked";
+import { countOf } from "../slots";
 import { TileGrid } from "../tile-grid-parts";
-import { RateLimited, api } from "./api";
-import { bulk, useBulk } from "./bulk";
+import { api, patiently } from "./api";
+import { type Target, bulk } from "./bulk";
 import { DropOverlay } from "./drop-overlay";
 import { Inspector } from "./inspector";
 import { KINDS, type KindConfig } from "./kinds";
 import { Overview } from "./overview";
 import { Segmented } from "./segmented";
-import { AddTile, Tile } from "./tile";
+import { Selection, downloadSelection } from "./selection";
+import { Tile } from "./tile";
 import type { Fields, Filter, Item } from "./types";
 import { useMediaQuery } from "./use-media-query";
 
 const REMOVE_MS = 180;
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "all", label: "All" },
+  { value: "static", label: "Static" },
+  { value: "animated", label: "Animated" },
+];
 
 const isEditable = (el: Element | null) =>
   el instanceof HTMLElement && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName));
@@ -45,10 +52,9 @@ export function Library({
   const cfg = KINDS[kind];
   const limit = cfg.limit(guild);
   const [items, setItems] = useState<Item[]>(() => initial.map((e) => ({ ...e, key: e.id })));
-  const job = useBulk();
-  const busy = job?.phase === "running";
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [via, setVia] = useState<"pointer" | "keyboard">("pointer");
+  /** One key opens that item; while `selecting`, it's everything picked so far. */
+  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [selecting, setSelecting] = useState(false);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
   const [fresh] = useState(() => new Set<string>());
@@ -64,11 +70,8 @@ export function Library({
     itemsRef.current = items;
   }, [items]);
 
-  const counts = useMemo(() => {
-    const live = items.filter((i) => i.status !== "removing");
-    const animated = live.filter((i) => i.animated).length;
-    return { all: live.length, animated, static: live.length - animated };
-  }, [items]);
+  const used = useMemo(() => countOf(items.filter((i) => i.status !== "removing")), [items]);
+  const count = used.static + used.animated;
 
   const visible = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase().replace(/^:|:$/g, "");
@@ -83,9 +86,21 @@ export function Library({
     );
   }, [items, deferredFilter, deferredQuery]);
 
-  const selected = items.find((i) => i.key === selectedKey && i.status !== "removing") ?? null;
+  const chosen = useMemo(() => new Set(selectedKeys), [selectedKeys]);
+  const picked = useMemo(() => items.filter((i) => chosen.has(i.key) && i.status !== "removing"), [items, chosen]);
+  const open = selecting ? null : (picked[0] ?? null);
+  const selectable = visible.filter((i) => i.id && i.status !== "removing");
 
-  const close = useCallback(() => setSelectedKey(null), []);
+  const clear = useCallback(() => {
+    setSelectedKeys([]);
+    setSelecting(false);
+  }, []);
+  /** Everything in view. Picks a filter is hiding stay picked. */
+  const selectAll = () => {
+    const shown = selectable.map((i) => i.key);
+    setSelectedKeys((keys) => (selecting ? [...new Set([...keys, ...shown])] : shown));
+    setSelecting(true);
+  };
 
   const upload = useCallback(
     async (files: File[]) => {
@@ -97,10 +112,10 @@ export function Library({
 
       const live = itemsRef.current.filter((i) => i.status !== "removing");
       const taken = new Set(live.map((i) => i.name.toLowerCase()));
-      const used = { static: 0, animated: 0 };
-      live.forEach((i) => used[i.animated ? "animated" : "static"]++);
+      const used = countOf(live);
 
-      const jobs: { key: string; name: string; image: string; preview: string }[] = [];
+      const targets: Target[] = [];
+      const turnedAway: string[] = [];
       const full = (animated: boolean) => (cfg.pooled ? used.static + used.animated : used[animated ? "animated" : "static"]) >= limit;
       for (const file of images) {
         let prepared: Awaited<ReturnType<typeof cfg.prepare>>;
@@ -112,7 +127,7 @@ export function Library({
         }
         const pool = prepared.animated ? "animated" : "static";
         if (full(prepared.animated)) {
-          toast.error(cfg.pooled ? `No ${cfg.noun} slots left` : `No ${pool} slots left`, { description: `${limit} of ${limit} used` });
+          turnedAway.push(file.name);
           continue;
         }
         used[pool]++;
@@ -121,9 +136,7 @@ export function Library({
         const key = `upload-${crypto.randomUUID()}`;
         fresh.add(key);
         window.setTimeout(() => fresh.delete(key), 1000);
-        const preview = URL.createObjectURL(file);
-        jobs.push({ key, name, image: prepared.image, preview });
-        const pending: Item = {
+        const item: Item = {
           key,
           id: "",
           name,
@@ -134,40 +147,31 @@ export function Library({
           available: true,
           managed: false,
           addedBy: { id: user.id, name: user.globalName ?? user.username },
-          preview,
+          preview: URL.createObjectURL(file),
           status: "uploading",
         };
-        setItems((prev) => [...prev, pending]);
+        const fields = kind === "sticker" ? { name, description: "", tags: name } : { name };
+        targets.push({ key, id: "", name, upload: { fields: { ...fields, image: prepared.image }, item } });
+        setItems((prev) => [...prev, item]);
       }
 
-      if (jobs.length === 0) return;
+      if (turnedAway.length) {
+        toast.error(`No slots left for ${turnedAway.length === 1 ? turnedAway[0] : `${turnedAway.length} images`}`, {
+          description: turnedAway.length === 1 ? undefined : turnedAway.join(", "),
+        });
+      }
+      if (targets.length === 0) return;
       setFilter("all");
       setQuery("");
       requestAnimationFrame(() =>
         gridRef.current
-          ?.querySelector(`[data-key="${jobs[0]!.key}"]`)
+          ?.querySelector(`[data-key="${targets[0]!.key}"]`)
           ?.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }),
       );
 
-      let added = 0;
-      for (const job of jobs) {
-        try {
-          const created = await api.create(
-            kind,
-            guild.id,
-            kind === "sticker" ? { name: job.name, description: "", tags: job.name, image: job.image } : { name: job.name, image: job.image },
-          );
-          added++;
-          setItems((prev) => prev.map((i) => (i.key === job.key ? { ...created, key: job.key, preview: i.preview } : i)));
-        } catch (error) {
-          setItems((prev) => prev.filter((i) => i.key !== job.key));
-          URL.revokeObjectURL(job.preview);
-          toast.error(`Couldn't add ${cfg.quote(job.name)}`, { description: (error as Error).message });
-        }
-      }
-      if (added) toast.success(added === 1 ? `Added ${cfg.quote(jobs[0]!.name)}` : `Added ${added} ${cfg.plural}`);
+      bulk.upload({ guildId: guild.id, guildName: guild.name, kind, targets });
     },
-    [guild.id, limit, user, fresh, cfg, kind],
+    [guild, limit, user, fresh, cfg, kind],
   );
 
   const update = useCallback(
@@ -176,7 +180,10 @@ export function Library({
       if (!before) return;
       setItems((prev) => prev.map((i) => (i.key === key ? { ...i, ...fields } : i)));
       try {
-        const updated = await api.update(kind, guild.id, before.id, fields);
+        const { data: updated } = await patiently(
+          () => api.update(kind, guild.id, before.id, fields),
+          (seconds) => toast("Waiting on Discord", { description: `Saving ${cfg.quote(before.name)} in ${seconds}s` }),
+        );
         setItems((prev) =>
           prev.map((i) =>
             i.key === key ? { ...i, name: updated.name, description: updated.description, tags: updated.tags } : i,
@@ -188,7 +195,7 @@ export function Library({
         throw error;
       }
     },
-    [guild.id, kind],
+    [guild.id, kind, cfg],
   );
 
   const remove = useCallback(
@@ -198,24 +205,18 @@ export function Library({
       const item = list[index];
       if (!item) return;
 
-      setSelectedKey(null);
+      setSelectedKeys([]);
       setItems((prev) => prev.map((i) => (i.key === key ? { ...i, status: "removing" } : i)));
       window.setTimeout(() => {
         setItems((prev) => prev.filter((i) => !(i.key === key && i.status === "removing")));
       }, REMOVE_MS);
 
-      const attempt = async (): Promise<unknown> => {
-        try {
-          return await api.remove(kind, guild.id, item.id);
-        } catch (error) {
-          if (!(error instanceof RateLimited)) throw error;
-          toast("Waiting on Discord", { description: `Deleting ${cfg.quote(item.name)} in ${Math.ceil(error.retryAfter)}s` });
-          await new Promise((r) => setTimeout(r, error.retryAfter * 1000));
-          return attempt();
-        }
-      };
-      attempt()
+      patiently(
+        () => api.remove(kind, guild.id, item.id),
+        (seconds) => toast("Waiting on Discord", { description: `Deleting ${cfg.quote(item.name)} in ${seconds}s` }),
+      )
         .then(() => {
+          bulk.markDeleted(guild.id, kind, item.id);
           if (item.preview) URL.revokeObjectURL(item.preview);
           toast(`Deleted ${cfg.quote(item.name)}`);
         })
@@ -234,36 +235,51 @@ export function Library({
     [guild.id, kind, cfg],
   );
 
-  const askDeleteAll = () =>
-    bulk.prepare({
-      guildId: guild.id,
-      guildName: guild.name,
-      kind,
-      targets: itemsRef.current
-        .filter((i) => i.id && !i.managed && i.status !== "removing")
-        .map((i) => ({ key: i.key, id: i.id, name: i.name })),
-      skipped: itemsRef.current.filter((i) => i.managed).length,
-    });
+  const askDelete = () => {
+    const targets = picked.filter((i) => !i.managed).map((i) => ({ key: i.key, id: i.id, name: i.name }));
+    if (targets.length) bulk.prepareDelete({ guildId: guild.id, guildName: guild.name, kind, targets, skipped: picked.length - targets.length });
+  };
 
   useEffect(() => {
     const onCommand = (e: Event) => {
       const cmd = (e as CustomEvent<PageCommand>).detail;
       if (cmd === "upload") uploader.open();
-      if (cmd === "delete-all") askDeleteAll();
+      if (cmd === "select-all") selectAll();
     };
     window.addEventListener(PAGE_COMMAND, onCommand);
     return () => window.removeEventListener(PAGE_COMMAND, onCommand);
   });
 
+  // Jobs run outside this page, so catch up with what they did before it opened, then follow along.
   useEffect(() => {
-    setItems((prev) => prev.filter((i) => !i.id || !bulk.wasDeleted(i.id)));
-    return bulk.onDeleted((gid, k, id) => {
-      if (gid !== guild.id || k !== kind) return;
-      setSelectedKey((key) => (itemsRef.current.find((i) => i.key === key)?.id === id ? null : key));
-      setItems((prev) => prev.map((i) => (i.id === id ? { ...i, status: "removing" } : i)));
-      window.setTimeout(() => setItems((prev) => prev.filter((i) => i.id !== id)), REMOVE_MS);
+    setItems((prev) => {
+      const kept = prev.filter((i) => !i.id || !bulk.wasDeleted(i.id));
+      const known = new Set(kept.flatMap((i) => [i.key, i.id]));
+      return [...kept, ...bulk.extras(guild.id, kind).filter((i) => !known.has(i.key) && !known.has(i.id || i.key))];
     });
+    const offs = [
+      bulk.onAdded((gid, k, item, key) => {
+        if (gid !== guild.id || k !== kind) return;
+        setItems((prev) => (prev.some((i) => i.key === key) ? prev.map((i) => (i.key === key ? item : i)) : [...prev, item]));
+      }),
+      bulk.onDropped((keys) => setItems((prev) => prev.filter((i) => !keys.includes(i.key)))),
+      bulk.onDeleted((gid, k, id) => {
+        if (gid !== guild.id || k !== kind) return;
+        const gone = itemsRef.current.find((i) => i.id === id)?.key;
+        setSelectedKeys((keys) => (gone && keys.includes(gone) ? keys.filter((key) => key !== gone) : keys));
+        setItems((prev) => prev.map((i) => (i.id === id ? { ...i, status: "removing" } : i)));
+        window.setTimeout(() => setItems((prev) => prev.filter((i) => i.id !== id)), REMOVE_MS);
+      }),
+    ];
+    return () => offs.forEach((off) => off());
   }, [guild.id, kind]);
+
+  // The last picked item is gone (deleted, or unpicked in the panel): back to browsing.
+  const hadPicked = useRef(false);
+  useEffect(() => {
+    if (selecting && hadPicked.current && !selectedKeys.length) setSelecting(false);
+    hadPicked.current = selectedKeys.length > 0;
+  }, [selecting, selectedKeys]);
 
   const openSearch = useCallback(() => {
     commandMenu.open({
@@ -284,8 +300,9 @@ export function Library({
       },
       pick: (key) => {
         setQuery("");
-        setVia("pointer");
-        setSelectedKey((current) => (current === key ? null : key));
+        setFilter("all");
+        setSelecting(false);
+        setSelectedKeys([key]);
         requestAnimationFrame(() => gridRef.current?.querySelector(`[data-key="${key}"]`)?.scrollIntoView({ block: "nearest" }));
       },
       showAll: (q) => setQuery(q),
@@ -293,22 +310,21 @@ export function Library({
   }, [cfg, query]);
 
   useShortcut("/", openSearch, { description: `Search ${cfg.plural}` });
-  useShortcut("escape", () => setSelectedKey(null), {
+  useShortcut("escape", clear, {
     description: "Deselect",
-    when: () => selectedKey !== null && isDesktop,
+    when: () => selecting || (open !== null && isDesktop),
   });
+  useShortcut("mod+a", selectAll, { description: `Select all ${cfg.plural}`, when: () => selectable.length > 0 });
 
-  const filterOptions = [
-    { value: "all" as const, label: "All", meta: String(counts.all) },
-    { value: "static" as const, label: "Static", meta: String(counts.static) },
-    { value: "animated" as const, label: "Animated", meta: String(counts.animated) },
-  ];
-
-  const labelTitle = kind === "sticker" ? "Stickers" : "Emotes";
+  const pickAction = selectable.every((i) => chosen.has(i.key)) ? { label: "Clear", run: clear } : { label: "Select all", run: selectAll };
+  const title = kind === "sticker" ? "Stickers" : "Emotes";
+  const zipName = `${guild.name.replace(/[/\\:*?"<>|]+/g, " ").trim()} ${cfg.plural}`;
 
   return (
     <FileInput
       multiple
+      // No box of its own: the page's flex column has to reach the grid, or it can't scroll.
+      className="contents"
       accept={cfg.accept}
       controller={uploader}
       announcement={() => null}
@@ -325,137 +341,116 @@ export function Library({
       }}
       onReject={() => toast.error(`Use ${cfg.acceptHint}`)}
     >
-      <PageHeader icon={kind === "sticker" ? <StickerIcon /> : <SmileIcon />} title={labelTitle} count={counts.all}>
+      <PageHeader icon={kind === "sticker" ? <StickerIcon /> : <SmileIcon />} title={title} count={count}>
         <SearchButton
           label={`Search ${cfg.plural}`}
           query={query}
           onOpen={openSearch}
           onClear={() => setQuery("")}
-          className="flex-1 sm:max-w-56 lg:w-52 lg:flex-none"
+          className={headerSearch}
         />
-        <Segmented size="sm" label={`Filter ${cfg.plural}`} options={filterOptions} value={filter} onChange={setFilter} />
-        <div className="ml-auto flex shrink-0 items-center gap-0.5 lg:ml-0">
-          <Menu
-            onAction={(value) => {
-              if (value === "show-progress") bulk.setOpen(true);
-              if (value === "delete-all") askDeleteAll();
-            }}
+        <Segmented label={`Filter ${cfg.plural}`} options={FILTERS} value={filter} onChange={setFilter} />
+        {count ? (
+          <Button
+            variant="ghost"
+            aria-pressed={selecting}
+            onClick={() => (selecting ? clear() : setSelecting(true))}
+            className="!h-7 !px-2 max-lg:ml-auto"
           >
-            <MenuTrigger aria-label="More actions" className={`${headerButton} w-7 px-0`}>
-              <MoreIcon size={16} />
-            </MenuTrigger>
-            <MenuContent sideOffset={6} align="end" className={popupClass}>
-              {busy ? (
-                <MenuItem value="show-progress" className={itemClass}>
-                  Show progress
-                </MenuItem>
-              ) : (
-                <MenuItem
-                  value="delete-all"
-                  destructive
-                  disabled={!items.some((i) => i.id && !i.managed)}
-                  className={`${itemClass} text-danger data-highlighted:bg-danger/10`}
-                >
-                  <MenuItemIcon>
-                    <TrashIcon />
-                  </MenuItemIcon>
-                  Delete all {cfg.plural}…
-                </MenuItem>
-              )}
-            </MenuContent>
-          </Menu>
-          <FileInputTrigger controller={uploader} className={headerButton} aria-label={`Upload ${cfg.plural}`}>
-            <PlusIcon size={15} />
-            <span className="hidden sm:inline">Upload</span>
-          </FileInputTrigger>
-        </div>
+            {selecting ? "Done" : "Select"}
+          </Button>
+        ) : null}
+        <Button variant="primary" onClick={() => uploader.open()} className="!h-7 !px-2.5">
+          <PlusIcon size={14} />
+          Upload
+        </Button>
       </PageHeader>
 
-      <div className="lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="flex min-w-0 flex-col lg:min-h-0">
-          <section aria-label={labelTitle} className="emote-scroll min-w-0 flex-1 px-2 pt-3 pb-28 sm:px-3 lg:overflow-y-auto lg:pb-10">
-            {counts.all === 0 ? (
-              <div className="grid min-h-[50dvh] place-items-center px-6">
-                <div className="flex max-w-[280px] flex-col items-center text-center">
-                  <span className="grid size-10 place-items-center rounded-[10px] bg-raised text-fg-2">
-                    <UploadIcon />
-                  </span>
-                  <p className="mt-4 text-[14px] font-medium">No {cfg.plural} yet</p>
-                  <p className="mt-1 text-fg-2">Drop images here, paste one, or upload from your computer.</p>
-                  <div className="mt-5 flex gap-2">
-                    <Button variant="quiet" onClick={() => uploader.open()}>
-                      Upload {cfg.noun}
-                    </Button>
-                    {kind === "emote" ? (
-                      <Button variant="quiet" render={<Link href={`/servers/${guild.id}/browse`} />}>
-                        Browse emotes
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-            ) : visible.length === 0 ? (
-              <p className="px-6 py-24 text-center text-fg-2">
-                No {cfg.plural} match{query ? <> &ldquo;{query.trim()}&rdquo;</> : " this filter"}.
-              </p>
-            ) : (
-              <TileGrid
-                ref={gridRef}
-                aria-label={labelTitle}
-                value={selectedKey}
-                followFocus={selectedKey !== null}
-                onValueChange={(next, details) => {
-                  setVia(details.source === "keyboard" ? "keyboard" : "pointer");
-                  setSelectedKey(typeof next === "string" ? next : null);
-                }}
-                className={`grid gap-1 ${
-                  kind === "sticker"
-                    ? "grid-cols-[repeat(auto-fill,minmax(104px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(128px,1fr))]"
-                    : "grid-cols-[repeat(auto-fill,minmax(76px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(88px,1fr))]"
-                }`}
-              >
-                {visible.map((item, index) => (
-                  <Tile
-                    key={item.key}
-                    item={item}
-                    index={index}
-                    fresh={fresh.has(item.key)}
-                    selected={item.key === selectedKey}
-                    cfg={cfg}
-                  />
-                ))}
-                {!query && filter === "all" ? (
-                  <AddTile noun={cfg.noun} large={kind === "sticker"} onClick={() => uploader.open()} />
-                ) : null}
-              </TileGrid>
-            )}
-          </section>
-        </div>
+      <PageBody
+        label={title}
+        sideLabel="Details"
+        desktop={isDesktop}
+        side={
+          selecting ? (
+            <Selection
+              cfg={cfg}
+              items={picked}
+              zipName={zipName}
+              onRemove={(key) => setSelectedKeys((keys) => keys.filter((k) => k !== key))}
+              action={pickAction}
+              onDelete={askDelete}
+            />
+          ) : open && isDesktop ? (
+            <Inspector key={open.key} cfg={cfg} item={open} onUpdate={update} onDelete={remove} onClose={clear} />
+          ) : (
+            <Overview kind={kind} guild={guild} used={used} />
+          )
+        }
+      >
+        {count === 0 ? (
+          <div className="grid min-h-[50dvh] place-items-center px-6 text-center">
+            <div className="max-w-[280px]">
+              <p className="text-md font-semibold">No {cfg.plural} yet</p>
+              <p className="mt-1 text-fg-2">Drop images here, paste one, or press Upload.</p>
+              {kind === "emote" ? (
+                <Button className="mt-5" render={<Link href={`/servers/${guild.id}/browse`} />}>
+                  Browse emotes
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : visible.length === 0 ? (
+          <p className="px-6 py-24 text-center text-fg-2 [overflow-wrap:anywhere]">
+            No {cfg.plural} match{query ? <> &ldquo;{query.trim()}&rdquo;</> : " this filter"}.
+          </p>
+        ) : (
+          <TileGrid
+            ref={gridRef}
+            multiple
+            toggles={selecting}
+            aria-label={title}
+            value={selectedKeys}
+            followFocus={open !== null}
+            onValueChange={(next, details) => {
+              if (details.reason === "select" && next.length) setSelecting(true);
+              setSelectedKeys(next);
+            }}
+            className={tileColumns(kind === "sticker")}
+          >
+            {visible.map((item, index) => (
+              <Tile
+                key={item.key}
+                item={item}
+                index={index}
+                fresh={fresh.has(item.key)}
+                selected={chosen.has(item.key)}
+                selecting={selecting}
+                cfg={cfg}
+              />
+            ))}
+          </TileGrid>
+        )}
+      </PageBody>
 
-        <aside
-          aria-label="Details"
-          data-agent-hidden={!isDesktop ? "" : undefined}
-          className="hidden min-h-0 overflow-y-auto border-l border-line [scrollbar-width:thin] lg:block"
-        >
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.div
-              key={isDesktop && selected ? selected.key : "overview"}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0, transition: { duration: 0.06 } }}
-              transition={via === "keyboard" ? { duration: 0 } : { duration: 0.14, ease: "easeOut" }}
-            >
-              {isDesktop && selected ? (
-                <Inspector cfg={cfg} item={selected} onUpdate={update} onDelete={remove} onClose={close} />
-              ) : (
-                <Overview cfg={cfg} guild={guild} counts={counts} />
-              )}
-            </motion.div>
-          </AnimatePresence>
-        </aside>
-      </div>
+      {!isDesktop && selecting ? (
+        <SelectionBar count={picked.length} action={pickAction}>
+          <Button
+            variant="ghost"
+            aria-label="Download"
+            disabled={!picked.length}
+            pendingAnnouncement="Downloading"
+            onClick={() => downloadSelection(cfg, picked, zipName)}
+            className="!size-8 !p-0"
+          >
+            <DownloadIcon />
+          </Button>
+          <Button variant="danger" aria-label="Delete" disabled={!picked.some((i) => !i.managed)} onClick={askDelete} className="!size-8 !p-0">
+            <TrashIcon />
+          </Button>
+        </SelectionBar>
+      ) : null}
 
-      {!isDesktop ? <Sheet cfg={cfg} item={selected} onUpdate={update} onDelete={remove} onClose={close} /> : null}
+      {!isDesktop ? <Sheet cfg={cfg} item={open} onUpdate={update} onDelete={remove} onClose={clear} /> : null}
 
       <DropOverlay />
     </FileInput>
@@ -497,13 +492,13 @@ function Sheet({
       <DrawerBackdrop className="fixed inset-0 z-40 m-0 border-0 bg-black/55 p-0" />
       <DrawerContent
         initialFocus="content"
-        className="relative z-50 mx-auto flex h-fit max-h-[88dvh] w-full max-w-[440px] flex-col rounded-t-[20px] border-0 bg-overlay pb-[env(safe-area-inset-bottom)] shadow-(--shadow-float) outline-none"
+        className="relative z-50 mx-auto flex h-fit max-h-[88dvh] w-full max-w-[440px] flex-col rounded-t-xl border-0 bg-overlay pb-[env(safe-area-inset-bottom)] shadow-(--shadow-float) outline-none"
       >
         <DrawerTitle className="sr-only">{shown ? cfg.quote(shown.name) : "Details"}</DrawerTitle>
         <div aria-hidden className="flex h-5 shrink-0 items-end justify-center">
           <span className="h-1 w-8 rounded-full bg-fg-3/50" />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]">
+        <div className="flex min-h-0 flex-1 flex-col">
           {shown ? (
             <Inspector
               key={shown.key}

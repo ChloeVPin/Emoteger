@@ -2,177 +2,276 @@
 
 import { useSyncExternalStore } from "react";
 import type { AssetKind, CatalogSource } from "@/lib/types";
-import { RateLimited, RequestFailed, api } from "./api";
-import type { Item } from "./types";
+import { type Budget, RateLimited, RequestFailed, Unreachable, api } from "./api";
+import type { Fields, Item } from "./types";
 
 /*
-  A bulk delete runs here, outside React, so it survives closing the modal and moving
-  between pages. Pacing follows Discord's rate-limit headers: keep going until the bucket is
-  empty, then wait exactly as long as Discord says.
+  Uploads, imports and deletes run here, outside React, so they survive closing the dialog and
+  moving between pages. Pacing follows Discord's rate-limit headers: keep going until the
+  allowance is used up, then wait exactly as long as Discord says. Nothing is dropped along the
+  way: whatever didn't make it stays in the job until it's retried or dismissed.
 */
 
 export type Target = {
   key: string;
   id: string;
   name: string;
-  /** Imports only: where the emote comes from. */
+  /** Imports only: where it comes from. */
   source?: CatalogSource;
+  /** Uploads only: what to send, and the tile standing in for it meanwhile. */
+  upload?: { fields: Fields & { image: string }; item: Item };
+  /** Same key on every try, so a lost answer can't create a second copy. */
+  once?: string;
 };
 
 export type BulkJob = {
-  /** Delete removes existing items; import adds catalog emotes to the server. */
-  action: "delete" | "import";
+  action: "delete" | "import" | "upload";
   phase: "confirm" | "running" | "done";
   open: boolean;
   guildId: string;
   guildName: string;
   kind: AssetKind;
   targets: Target[];
+  /** Deletes only: selected items that can't be deleted. */
   skipped: number;
-  done: number;
-  failures: { name: string; reason: string }[];
+  /** Targets settled so far, whether they worked or not. */
+  next: number;
+  failures: { target: Target; reason: string }[];
   current: string | null;
-  /** Epoch ms when a Discord-imposed pause ends. */
-  waitUntil: number | null;
+  /** Why the job is paused, and the epoch ms when it goes on. */
+  waiting: { reason: "rate-limit" | "no-answer"; until: number } | null;
   stopping: boolean;
   stopped: boolean;
-  /** Set when the job gave up because every attempt failed the same way. */
+  /** Set when the job gave up because trying the rest was pointless. */
   aborted: string | null;
 };
 
-let job: BulkJob | null = null;
-const listeners = new Set<() => void>();
-const deletedListeners = new Set<(guildId: string, kind: AssetKind, id: string) => void>();
-/** Ids deleted by bulk jobs this session, so a page that remounts doesn't show them again. */
-const deletedIds = new Set<string>();
-const addedListeners = new Set<(guildId: string, emote: Item, sourceKey: string) => void>();
-/** `guildId source:id` for catalog emotes imported this session, so Browse can mark them as added. */
-const importedKeys = new Set<string>();
+type Input = Pick<BulkJob, "guildId" | "guildName" | "kind" | "targets">;
 
-function set(patch: Partial<BulkJob> | null) {
-  job = patch === null ? null : ({ ...job!, ...patch } as BulkJob);
+/** Seconds between tries when nobody answers. After the last one the job stops and says so. */
+const NO_ANSWER_WAITS = [2, 5, 10, 20, 30];
+
+let job: BulkJob | null = null;
+/** Uploads that arrived while another job was running or waiting for an answer. */
+let queue: BulkJob[] = [];
+const listeners = new Set<() => void>();
+
+const channel = <Args extends unknown[]>() => {
+  const all = new Set<(...args: Args) => void>();
+  return {
+    emit: (...args: Args) => all.forEach((l) => l(...args)),
+    on: (listener: (...args: Args) => void) => {
+      all.add(listener);
+      return () => void all.delete(listener);
+    },
+  };
+};
+const added = channel<[guildId: string, kind: AssetKind, item: Item, key: string]>();
+const deleted = channel<[guildId: string, kind: AssetKind, id: string]>();
+const dropped = channel<[keys: string[]]>();
+const finished = channel<[job: BulkJob]>();
+
+/*
+  What changed this session, for pages that mount again with older data: ids that are gone, items
+  that were created, and which catalog item each import became.
+*/
+const deletedIds = new Set<string>();
+const created: { guildId: string; kind: AssetKind; item: Item }[] = [];
+const imported = new Map<string, string>();
+
+export const doneCount = (j: BulkJob) => j.next - j.failures.length;
+/** What a retry would run: everything that failed, then everything that never got its turn. */
+export const leftOver = (j: BulkJob) => [...j.failures.map((f) => f.target), ...j.targets.slice(j.next)];
+
+const fresh = (input: Input, action: BulkJob["action"], phase: BulkJob["phase"], open: boolean): BulkJob => ({
+  ...input,
+  action,
+  phase,
+  open,
+  skipped: 0,
+  next: 0,
+  failures: [],
+  current: null,
+  waiting: null,
+  stopping: false,
+  stopped: false,
+  aborted: null,
+});
+
+function set(next: BulkJob | null) {
+  job = next;
   listeners.forEach((l) => l());
 }
+const patch = (change: Partial<BulkJob>) => set({ ...job!, ...change });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-/** Waits out a Discord pause in short slices so Stop takes effect immediately. */
-async function pause(seconds: number) {
+/** Waits in short slices so Stop takes effect immediately. */
+async function pause(seconds: number, reason: "rate-limit" | "no-answer") {
   const until = Date.now() + Math.max(0.25, seconds) * 1000;
-  set({ waitUntil: until });
-  while (Date.now() < until && !job?.stopping) await sleep(Math.min(250, until - Date.now()));
-  set({ waitUntil: null });
+  patch({ waiting: { reason, until } });
+  while (Date.now() < until && !job!.stopping) await sleep(Math.min(250, until - Date.now()));
+  patch({ waiting: null });
 }
 
-function guardUnload(on: boolean) {
-  const handler = (e: BeforeUnloadEvent) => e.preventDefault();
-  if (on) window.addEventListener("beforeunload", handler);
-  else window.removeEventListener("beforeunload", handler);
-  return handler;
+function markDeleted(guildId: string, kind: AssetKind, id: string) {
+  deletedIds.add(id);
+  deleted.emit(guildId, kind, id);
 }
+
+async function perform({ action, guildId, kind }: BulkJob, target: Target): Promise<Budget | null> {
+  if (action === "delete") {
+    let budget: Budget | null = null;
+    try {
+      ({ budget } = await api.remove(kind, guildId, target.id));
+    } catch (error) {
+      // Already gone (deleted elsewhere): that's the outcome we wanted.
+      if (!(error instanceof RequestFailed && error.status === 404)) throw error;
+    }
+    markDeleted(guildId, kind, target.id);
+    return budget;
+  }
+  target.once ??= crypto.randomUUID();
+  const { data, budget } =
+    action === "import"
+      ? await api.importItem(guildId, target.source!, target.id, target.name, target.once)
+      : await api.create(kind, guildId, target.upload!.fields, target.once);
+  const item: Item = { ...data, key: action === "upload" ? target.key : data.id, preview: target.upload?.item.preview };
+  created.push({ guildId, kind, item });
+  if (action === "import") imported.set(`${guildId} ${target.key}`, data.id);
+  added.emit(guildId, kind, item, target.key);
+  return budget;
+}
+
+/** Sees one target through every wait. Resolves to false when Stop came first. */
+async function settle(target: Target): Promise<Budget | null | false> {
+  let misses = 0;
+  for (;;) {
+    try {
+      return await perform(job!, target);
+    } catch (error) {
+      if (error instanceof RateLimited) await pause(error.retryAfter, "rate-limit");
+      else if (error instanceof Unreachable && misses < NO_ANSWER_WAITS.length) await pause(NO_ANSWER_WAITS[misses++]!, "no-answer");
+      else throw error;
+      if (job!.stopping) return false;
+    }
+  }
+}
+
+const warnBeforeLeaving = (e: BeforeUnloadEvent) => e.preventDefault();
 
 async function run() {
-  if (!job) return;
-  const { guildId, kind, targets } = job;
-  const unload = guardUnload(true);
+  window.addEventListener("beforeunload", warnBeforeLeaving);
+  let refusals = 0;
 
-  let streak: { status: number; count: number } | null = null;
-
-  for (const [index, target] of targets.entries()) {
-    if (job.stopping || job.aborted) break;
-    const last = index === targets.length - 1;
-    // If the first few deletes all fail the same way, the rest will too: stop and say why.
-    if (job.done === 0 && streak && streak.count >= 3) {
-      set({ aborted: job.failures[0]?.reason ?? "Discord rejected the request" });
-      break;
-    }
-    set({ current: target.name });
-
-    for (;;) {
-      try {
-        let budget;
-        if (job.action === "import") {
-          const result = await api.importEmote(guildId, target.source!, target.id, target.name);
-          budget = result.budget;
-          importedKeys.add(`${guildId} ${target.key}`);
-          addedListeners.forEach((l) => l(guildId, { ...result.emote, key: result.emote.id }, target.key));
-        } else {
-          budget = await api.remove(kind, guildId, target.id);
-          deletedIds.add(target.id);
-          deletedListeners.forEach((l) => l(guildId, kind, target.id));
-        }
-        set({ done: job.done + 1 });
-        // Discord says the bucket is empty: wait for its reset before the next request.
-        // (Nothing left to send after the last one, so no reason to make anyone wait.)
-        if (!last && budget.remaining === 0 && budget.resetAfter) await pause(budget.resetAfter);
-        break;
-      } catch (error) {
-        if (error instanceof RateLimited) {
-          await pause(error.retryAfter);
-          if (job.stopping) break;
-          continue;
-        }
-        // Out of slots: every remaining import would fail the same way, so stop now and say so.
-        if (job.action === "import" && error instanceof RequestFailed && /maximum number/i.test(error.message)) {
-          set({ aborted: "This server has no emote slots left", failures: [...job.failures, { name: target.name, reason: error.message }] });
-          break;
-        }
-        if (job.action === "delete" && error instanceof RequestFailed && error.status === 404) {
-          // Already gone (deleted elsewhere): that's the outcome we wanted.
-          deletedIds.add(target.id);
-          deletedListeners.forEach((l) => l(guildId, kind, target.id));
-          set({ done: job.done + 1 });
-          break;
-        }
-        const status = error instanceof RequestFailed ? error.status : 0;
-        const prev = streak as { status: number; count: number } | null;
-        streak = prev?.status === status ? { status, count: prev.count + 1 } : { status, count: 1 };
-        set({ failures: [...job.failures, { name: target.name, reason: (error as Error).message }] });
+  while (job!.next < job!.targets.length && !job!.stopping && !job!.aborted) {
+    const target = job!.targets[job!.next]!;
+    patch({ current: target.name });
+    try {
+      const budget = await settle(target);
+      if (budget === false) break;
+      refusals = 0;
+      patch({ next: job!.next + 1 });
+      // The allowance is used up: wait for its reset, unless there's nothing left to send.
+      if (budget?.remaining === 0 && budget.resetAfter && job!.next < job!.targets.length) await pause(budget.resetAfter, "rate-limit");
+    } catch (error) {
+      const reason = (error as Error).message;
+      // Not this item's fault, so it stays with the ones that never got their turn.
+      if (error instanceof Unreachable) {
+        patch({ aborted: reason });
         break;
       }
+      patch({ next: job!.next + 1, failures: [...job!.failures, { target, reason }] });
+      const status = error instanceof RequestFailed ? error.status : 0;
+      refusals = status === 403 || status >= 500 ? refusals + 1 : 0;
+      if (/maximum number/i.test(reason)) patch({ aborted: `This server has no ${job!.kind} slots left` });
+      // The same door closed three times running: the rest won't get through either.
+      else if (refusals >= 3) patch({ aborted: reason });
     }
   }
 
-  window.removeEventListener("beforeunload", unload);
-  set({ phase: "done", current: null, waitUntil: null, stopped: job.stopping, stopping: false });
+  window.removeEventListener("beforeunload", warnBeforeLeaving);
+  const end: BulkJob = { ...job!, phase: "done", current: null, waiting: null, stopped: job!.stopping, stopping: false };
+  if (leftOver(end).length) return set({ ...end, open: true });
+  if (end.open) set(end);
+  else {
+    set(null);
+    finished.emit(end);
+  }
+  startNext();
+}
+
+function start(next: BulkJob) {
+  set(next);
+  void run();
+}
+
+function startNext() {
+  if (job && (job.phase !== "done" || leftOver(job).length)) return;
+  const next = queue.shift();
+  if (next) start(next);
 }
 
 export const bulk = {
-  prepare(input: Pick<BulkJob, "guildId" | "guildName" | "kind" | "targets" | "skipped">) {
-    if (job?.phase === "running") return set({ open: true });
-    set({ ...input, action: "delete", phase: "confirm", open: true, done: 0, failures: [], current: null, waitUntil: null, stopping: false, stopped: false, aborted: null } as BulkJob);
+  current: () => job,
+  /** Deletes ask first. */
+  prepareDelete(input: Input & { skipped: number }) {
+    if (job?.phase === "running") return patch({ open: true });
+    set({ ...fresh(input, "delete", "confirm", true), skipped: input.skipped });
+  },
+  confirm() {
+    if (job?.phase === "confirm") start({ ...job, phase: "running" });
   },
   /** Imports start straight away: picking emotes and pressing Add is the confirmation. */
-  importNow(input: Pick<BulkJob, "guildId" | "guildName" | "targets"> & { kind?: AssetKind }) {
+  importNow(input: Input) {
     if (job?.phase === "running") return false;
-    set({ kind: "emote", ...input, skipped: 0, action: "import", phase: "running", open: true, done: 0, failures: [], current: null, waitUntil: null, stopping: false, stopped: false, aborted: null } as BulkJob);
-    void run();
+    start(fresh(input, "import", "running", true));
     return true;
   },
-  onAdded(listener: (guildId: string, emote: Item, sourceKey: string) => void) {
-    addedListeners.add(listener);
-    return () => void addedListeners.delete(listener);
+  /** Uploads run quietly behind their tiles, and line up behind whatever is already going. */
+  upload(input: Input) {
+    const same = (j: BulkJob) => j.action === "upload" && j.guildId === input.guildId && j.kind === input.kind;
+    if (job?.phase === "running" && same(job) && !job.stopping) return patch({ targets: [...job.targets, ...input.targets] });
+    queue.push(fresh(input, "upload", "running", false));
+    startNext();
   },
-  wasImported: (guildId: string, key: string) => importedKeys.has(`${guildId} ${key}`),
-  start() {
-    if (!job || job.phase !== "confirm") return;
-    set({ phase: "running" });
-    void run();
+  /** Picks up what failed or never got its turn. */
+  retry() {
+    if (job?.phase !== "done") return;
+    start(fresh({ ...job, targets: leftOver(job) }, job.action, "running", true));
   },
   stop() {
-    if (job?.phase === "running") set({ stopping: true });
+    if (job?.phase === "running") patch({ stopping: true });
   },
   setOpen(open: boolean) {
     if (!job) return;
     // Closing before it starts, or after it ends, is the same as dismissing it.
-    if (!open && job.phase !== "running") return set(null);
-    set({ open });
+    if (open || job.phase === "running") return patch({ open });
+    const given = job.action === "upload" ? leftOver(job).map((t) => t.key) : [];
+    set(null);
+    if (given.length) dropped.emit(given);
+    startNext();
   },
-  onDeleted(listener: (guildId: string, kind: AssetKind, id: string) => void) {
-    deletedListeners.add(listener);
-    return () => void deletedListeners.delete(listener);
-  },
+  markDeleted,
+  onAdded: added.on,
+  onDeleted: deleted.on,
+  /** Uploads that were given up on, by key, so their tiles can go. */
+  onDropped: dropped.on,
+  /** A job that ended well with its dialog closed. */
+  onFinished: finished.on,
   wasDeleted: (id: string) => deletedIds.has(id),
+  wasImported(guildId: string, key: string) {
+    const id = imported.get(`${guildId} ${key}`);
+    return id !== undefined && !deletedIds.has(id);
+  },
+  /** Items a page loaded earlier wouldn't know about: created this session, or still uploading. */
+  extras(guildId: string, kind: AssetKind): Item[] {
+    const jobs = [job, ...queue].filter((j) => j?.action === "upload" && j.guildId === guildId && j.kind === kind) as BulkJob[];
+    return [
+      ...created.filter((c) => c.guildId === guildId && c.kind === kind && !deletedIds.has(c.item.id)).map((c) => c.item),
+      ...jobs.flatMap(leftOver).map((t) => t.upload!.item),
+    ];
+  },
 };
 
 export function useBulk() {
@@ -181,7 +280,7 @@ export function useBulk() {
       listeners.add(l);
       return () => void listeners.delete(l);
     },
-    () => job,
+    bulk.current,
     () => null,
   );
 }

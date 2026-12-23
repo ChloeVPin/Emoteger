@@ -1,13 +1,26 @@
+import { isAnimatedPng } from "@/lib/png";
+
 const MAX_BYTES = 256 * 1024;
-export const ACCEPT = ["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"];
+/** The server turns animated PNGs into GIFs and shrinks them to fit, so they may start out bigger. */
+const MAX_APNG_BYTES = 1024 * 1024;
+export const ACCEPT = ["image/png", "image/apng", "image/jpeg", "image/gif", "image/webp", "image/avif"];
 
 const toDataUri = (blob: Blob) =>
   new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => resolve(reader.result as string);
-    reader.onerror = () => reject(reader.error);
+    // Discord takes animated PNGs, but only under the plain PNG type.
+    reader.onload = () => resolve((reader.result as string).replace(/^data:image\/apng/, "data:image/png"));
+    reader.onerror = () => reject(new Error("This file couldn't be read"));
     reader.readAsDataURL(blob);
   });
+
+const decode = (file: File) =>
+  createImageBitmap(file).catch(() => {
+    throw new Error("This file couldn't be read as an image");
+  });
+
+const isApng = async (file: File) =>
+  (file.type === "image/png" || file.type === "image/apng") && isAnimatedPng(new Uint8Array(await file.arrayBuffer()));
 
 async function isAnimated(file: File) {
   if (file.type === "image/gif") return true;
@@ -24,11 +37,15 @@ const encode = (canvas: HTMLCanvasElement, type: string, quality?: number) =>
 /** Returns a Discord-ready data URI, downscaling static images that exceed the 256 KB limit. */
 export async function prepareImage(file: File): Promise<{ image: string; animated: boolean }> {
   if (!ACCEPT.includes(file.type)) throw new Error("Use PNG, JPEG, GIF, WebP or AVIF");
+  if (await isApng(file)) {
+    if (file.size > MAX_APNG_BYTES) throw new Error("Animated PNGs must be under 1 MB");
+    return { image: await toDataUri(file), animated: true };
+  }
   const animated = await isAnimated(file);
   if (file.size <= MAX_BYTES) return { image: await toDataUri(file), animated };
   if (animated) throw new Error("Animated images must be under 256 KB");
 
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await decode(file);
   for (const edge of [256, 160, 128]) {
     const scale = Math.min(1, edge / Math.max(bitmap.width, bitmap.height));
     const canvas = document.createElement("canvas");
@@ -53,12 +70,6 @@ const STICKER_MAX_BYTES = 512 * 1024;
 export const STICKER_ACCEPT = ["image/png", "image/apng", "image/gif", "image/jpeg", "image/webp", "image/avif"];
 const STICKER_EDGE = 320;
 
-async function isApng(file: File) {
-  if (file.type !== "image/png" && file.type !== "image/apng") return false;
-  const head = new Uint8Array(await file.slice(0, 256).arrayBuffer());
-  return new TextDecoder("latin1").decode(head).includes("acTL");
-}
-
 /**
  * Animated files go through untouched (they can't be re-encoded in the browser).
  * Static images are fitted onto a transparent 320×320 PNG, which is what Discord stores.
@@ -67,11 +78,10 @@ export async function prepareSticker(file: File): Promise<{ image: string; anima
   if (!STICKER_ACCEPT.includes(file.type)) throw new Error("Use PNG, APNG or GIF");
   if (file.type === "image/gif" || (await isApng(file))) {
     if (file.size > STICKER_MAX_BYTES) throw new Error("Animated stickers must be under 512 KB");
-    const image = await toDataUri(file);
-    return { image: image.replace(/^data:image\/apng/, "data:image/png"), animated: true, format: file.type === "image/gif" ? 4 : 2 };
+    return { image: await toDataUri(file), animated: true, format: file.type === "image/gif" ? 4 : 2 };
   }
 
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await decode(file);
   const canvas = document.createElement("canvas");
   canvas.width = canvas.height = STICKER_EDGE;
   const scale = Math.min(STICKER_EDGE / bitmap.width, STICKER_EDGE / bitmap.height);

@@ -3,6 +3,8 @@
 import {
   Menu,
   MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuItemIcon,
   MenuItemIndicator,
@@ -13,7 +15,7 @@ import {
 } from "@ui-sdk/react/menu";
 
 export const popupClass =
-  "z-50 m-0 min-w-52 origin-(--transform-origin) rounded-[12px] border-0 bg-overlay p-1 text-[13px] text-fg shadow-(--shadow-float) outline-none " +
+  "z-50 m-0 min-w-52 origin-(--transform-origin) rounded-lg border-0 bg-overlay p-1 text-sm text-fg shadow-(--shadow-float) outline-none " +
   "transition-[transform,opacity] duration-150 ease-[var(--ease-out)] motion-reduce:transition-none " +
   "data-starting-style:scale-[0.97] data-starting-style:opacity-0 " +
   "data-ending-style:opacity-0 data-ending-style:duration-100";
@@ -25,6 +27,8 @@ export const itemClass =
 export {
   Menu,
   MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItem,
   MenuItemIcon,
   MenuItemIndicator,

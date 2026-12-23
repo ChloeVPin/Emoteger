@@ -2,6 +2,7 @@ import {
   createChange,
   createFocusRecovery,
   createRovingFocus,
+  createSelection,
   createTypeahead,
   definePrimitive,
   elements,
@@ -13,20 +14,28 @@ import {
   type PrimitiveOptions,
 } from "@ui-sdk/core";
 
-export type TileGridReason = "item-press" | "list-navigation" | "clear-press" | "imperative";
+/**
+ * Why the selection changed. "select" is someone building a selection on purpose: the check mark,
+ * Shift, Command or Control, or Space. "item-press" is a plain press.
+ */
+export type TileGridReason = "item-press" | "select" | "list-navigation" | "clear-press" | "imperative";
 
 export type TileGridOptions = PrimitiveOptions & {
   multiple?: boolean;
+  /** With `multiple`: a plain press adds or removes, instead of choosing only that item. */
+  toggles?: boolean;
+  /** Arrow keys move the choice along with the focus. */
   followFocus?: boolean;
-  value?: string | string[] | null;
-  defaultValue?: string | string[] | null;
-  onValueChange?: (value: string | string[] | null, details: ChangeDetails<TileGridReason>) => void;
+  value?: string[];
+  defaultValue?: string[];
+  onValueChange?: (value: string[], details: ChangeDetails<TileGridReason>) => void;
 };
 
 type TileGridState = {
   multiple: boolean;
+  toggles: boolean;
   followFocus: boolean;
-  value: string | string[] | null;
+  value: string[];
   focused: string | null;
 };
 
@@ -37,16 +46,11 @@ export type TileGridItemProps = {
   index?: number;
 };
 
-const isPicked = (value: TileGridState["value"], key: string) =>
-  Array.isArray(value) ? value.includes(key) : value === key;
-
-const hasPicked = (value: TileGridState["value"]) =>
-  Array.isArray(value) ? value.length > 0 : value !== null;
-
 export const tileGrid = definePrimitive({
   name: "tile-grid",
   options: {
     multiple: "boolean",
+    toggles: "boolean",
     followFocus: "boolean",
     value: "value",
     defaultValue: "value",
@@ -55,12 +59,14 @@ export const tileGrid = definePrimitive({
   controlled: ["value"],
   state: (options: TileGridOptions): TileGridState => ({
     multiple: Boolean(options.multiple),
+    toggles: Boolean(options.toggles),
     followFocus: Boolean(options.followFocus),
-    value: options.value ?? options.defaultValue ?? (options.multiple ? [] : null),
+    value: options.value ?? options.defaultValue ?? [],
     focused: null,
   }),
   sync: (options) => ({
     ...(options.multiple === undefined ? {} : { multiple: options.multiple }),
+    ...(options.toggles === undefined ? {} : { toggles: options.toggles }),
     ...(options.followFocus === undefined ? {} : { followFocus: options.followFocus }),
     ...(options.value === undefined ? {} : { value: options.value }),
   }),
@@ -73,9 +79,16 @@ export const tileGrid = definePrimitive({
       slot: "item",
       key: "focused",
       disabled: (item) => Boolean(item.props.disabled),
-      preferred: (item) => isPicked(context.store.get().value, item.key),
-      claims: (state, item) => !item.props.disabled && (!hasPicked(state.value) || isPicked(state.value, item.key)),
+      preferred: (item) => context.store.get().value.includes(item.key),
+      claims: (state, item) => !item.props.disabled && (!state.value.length || state.value.includes(item.key)),
       move: (event, moveCtx) => (mover ??= spatialMove())(event, moveCtx),
+    });
+    const selection = createSelection(context, {
+      key: "value",
+      set: (value, details) => change("value", value, details as { reason: TileGridReason; event?: Event }),
+      order: () => roving.items().map((item) => item.key),
+      multiple: () => context.store.get().multiple,
+      selectable: (key) => !context.props<TileGridItemProps>("item", key)?.disabled,
     });
     let recovery: ReturnType<typeof createFocusRecovery<TileGridItemProps>> | undefined;
     const getRecovery = () =>
@@ -86,13 +99,19 @@ export const tileGrid = definePrimitive({
         },
       }));
 
+    /** For callers that only know what's on screen, like an agent: a key, or a label. */
     const resolveKey = (needle: string) => {
       const bound = elements<TileGridItemProps>(context, "item");
-      const exact = bound.find((i) => i.key === needle);
-      if (exact) return exact.props.disabled ? null : exact.key;
       const lower = needle.toLowerCase();
-      const named = bound.find((i) => (i.props.label ?? labelOf(i.el)).toLowerCase() === lower);
-      return named && !named.props.disabled ? named.key : null;
+      const hit = bound.find((i) => i.key === needle) ?? bound.find((i) => (i.props.label ?? labelOf(i.el)).toLowerCase() === lower);
+      return hit && !hit.props.disabled ? hit.key : null;
+    };
+
+    // Space reaches `press` as a click that looks just like Enter's, so its keydown leaves a note.
+    let spaceDown = false;
+
+    const follow = (key: string, event: Event) => {
+      if (context.store.get().followFocus) selection.choose(key, { reason: "list-navigation", event });
     };
 
     return {
@@ -102,43 +121,34 @@ export const tileGrid = definePrimitive({
         elements<TileGridItemProps>(context, "item")
           .filter((i) => !i.props.disabled)
           .map((i) => ({ value: i.key, label: i.props.label ?? labelOf(i.el) })),
-      toggle(key: string, event?: Event, reason: TileGridReason = "item-press") {
-        const resolved = resolveKey(key);
-        if (!resolved) return false;
-        const { multiple, value } = context.store.get();
-        if (multiple) {
-          const cur = Array.isArray(value) ? value : [];
-          const next = cur.includes(resolved) ? cur.filter((k) => k !== resolved) : [...cur, resolved];
-          return change("value", next, { reason, event });
-        }
-        return change("value", value === resolved ? null : resolved, { reason, event });
+      toggle(needle: string) {
+        const key = resolveKey(needle);
+        return key !== null && selection.toggle(key, { reason: "imperative" });
       },
       setValue(next: string | string[] | null) {
-        const { multiple } = context.store.get();
-        if (next === null) return change("value", multiple ? [] : null, { reason: "imperative" });
-        if (multiple) {
-          const raw = Array.isArray(next) ? next : [next];
-          const keys = raw.map(resolveKey).filter((k): k is string => k !== null);
-          return change("value", [...new Set(keys)], { reason: "imperative" });
-        }
-        const raw = Array.isArray(next) ? next[0] ?? null : next;
-        const resolved = raw ? resolveKey(raw) : null;
-        if (raw && !resolved) return false;
-        return change("value", resolved, { reason: "imperative" });
+        const keys = (Array.isArray(next) ? next : next === null ? [] : [next]).map(resolveKey).filter((k) => k !== null);
+        return change("value", [...new Set(context.store.get().multiple ? keys : keys.slice(0, 1))], { reason: "imperative" });
       },
-      clear() {
-        const { multiple } = context.store.get();
-        return change("value", multiple ? [] : null, { reason: "clear-press" });
+      clear: () => change("value", [], { reason: "clear-press" }),
+      press(key: string, event?: Event) {
+        const { multiple, toggles, value, focused } = context.store.get();
+        const { shiftKey, metaKey, ctrlKey, target }: Partial<MouseEvent> = event ?? {};
+        const picking = spaceDown || metaKey || ctrlKey || Boolean((target as Element | null)?.closest?.("[data-check]"));
+        spaceDown = false;
+        roving.remember(key);
+        if (multiple && shiftKey) selection.extend(key, { reason: "select", event, from: focused });
+        else if (multiple && picking) selection.toggle(key, { reason: "select", event });
+        else if (toggles || (value.length === 1 && value[0] === key)) selection.toggle(key, { reason: "item-press", event });
+        else selection.choose(key, { reason: "item-press", event });
       },
       keydown(event: KeyboardEvent, el: HTMLElement) {
         if (event.defaultPrevented) return;
+        spaceDown = event.key === " " && !getTypeahead().active();
         const moved = roving.keydown(event, el);
         if (moved) {
-          const { multiple, followFocus } = context.store.get();
-          const target = context.props<TileGridItemProps>("item", moved.key);
-          if (!multiple && followFocus && !target?.disabled) {
-            change("value", moved.key, { reason: "list-navigation", event });
-          }
+          if (moved.shift && context.store.get().multiple) {
+            selection.extend(moved.key, { reason: "select", event, from: moved.from });
+          } else follow(moved.key, event);
           return;
         }
         if (isTypeaheadKey(event) && (event.key !== " " || getTypeahead().active())) {
@@ -150,12 +160,9 @@ export const tileGrid = definePrimitive({
           );
           if (index !== -1) {
             event.preventDefault();
-            const dest = items[index]!;
-            roving.focus(dest.key);
-            const { multiple, followFocus } = context.store.get();
-            if (!multiple && followFocus && !dest.props.disabled) {
-              change("value", dest.key, { reason: "list-navigation", event });
-            }
+            const { key } = items[index]!;
+            roving.focus(key);
+            follow(key, event);
           }
         }
       },
@@ -176,11 +183,11 @@ export const tileGrid = definePrimitive({
       },
       selects: selects({ focused: ({ key }) => [key, null] }),
       state: (state, { key, props }) => ({
-        selected: isPicked(state.value, key),
+        selected: state.value.includes(key),
         disabled: Boolean(props.disabled),
       }),
       attrs: (state, part) => {
-        const selected = isPicked(state.value, part.key);
+        const selected = state.value.includes(part.key);
         const disabled = Boolean(part.props.disabled);
         return {
           type: "button",
@@ -192,9 +199,7 @@ export const tileGrid = definePrimitive({
         };
       },
       press: ({ api, key, props }, event) => {
-        if (props.disabled) return;
-        api.roving.remember(key);
-        api.toggle(key, event, "item-press");
+        if (!props.disabled) api.press(key, event);
       },
       on: {
         keydown: (event, { el, api }) => {

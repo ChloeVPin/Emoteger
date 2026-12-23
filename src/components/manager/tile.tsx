@@ -1,32 +1,50 @@
 "use client";
 
 import { memo, useState } from "react";
-import { Button } from "../button";
-import { PlusIcon } from "../icons";
+import { CheckIcon } from "../icons";
 import { TileGridItem } from "../tile-grid-parts";
 import type { KindConfig } from "./kinds";
 import type { Item } from "./types";
 
-const tileClass =
-  "tile group relative flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-tile px-1 pt-2 pb-1.5 outline-offset-0";
+/** Shared with Browse, so both grids look and measure the same. */
+export const tileClass =
+  "tile group relative flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-lg px-1 pt-2 pb-1.5 outline-offset-0";
+export const tileImage = (large: boolean) =>
+  large ? "h-20 w-auto max-w-full object-contain" : "h-11 w-auto max-w-[min(100%,96px)] object-contain";
 
-const labelClass = "w-full truncate text-center text-[11px] leading-[14px] text-fg-3";
+/** A name that gives way in the middle, since names in a series tend to differ at the end. */
+export function TileName({ children }: { children: string }) {
+  const tail = children.length > 8 ? 4 : 0;
+  return (
+    <span className="flex w-full justify-center text-xs whitespace-pre text-fg-3 group-aria-pressed:text-fg">
+      <span className="overflow-hidden text-ellipsis">{children.slice(0, children.length - tail)}</span>
+      {tail ? <span>{children.slice(-tail)}</span> : null}
+    </span>
+  );
+}
 
-export function middle(name: string, max = 13) {
-  if (name.length <= max) return name;
-  const head = Math.ceil((max - 1) / 2);
-  return `${name.slice(0, head)}…${name.slice(name.length - (max - 1 - head))}`;
+export function CheckMark({ on }: { on: boolean }) {
+  return (
+    <span
+      className={`grid size-4 place-items-center rounded-full ${on ? "bg-fg text-bg" : "bg-bg shadow-[inset_0_0_0_1.5px_var(--color-fg-3)]"}`}
+    >
+      {on ? <CheckIcon size={10} strokeWidth={2.25} /> : null}
+    </span>
+  );
 }
 
 export const Tile = memo(function Tile({
   item,
   selected,
+  selecting,
   index,
   fresh,
   cfg,
 }: {
   item: Item;
   selected: boolean;
+  /** Building a selection: every tile shows its check mark. */
+  selecting: boolean;
   index: number;
   fresh: boolean;
   cfg: KindConfig;
@@ -38,8 +56,8 @@ export const Tile = memo(function Tile({
   const uploading = item.status === "uploading";
   const src = item.preview ?? cfg.imageUrl(item, sticker ? 160 : 96);
   // Emotes show a still frame until hovered; sticker files animate on their own.
-  const play = !sticker && item.animated && !item.preview && (hover || selected);
-  const img = sticker ? "h-20 w-auto max-w-full object-contain" : "h-11 w-auto max-w-[min(100%,96px)] object-contain";
+  const play = !sticker && item.animated && !item.preview && (hover || (selected && !selecting));
+  const img = tileImage(sticker);
   const quoted = cfg.quote(item.name);
 
   return (
@@ -59,7 +77,7 @@ export const Tile = memo(function Tile({
       >
         <span className={`relative grid w-full place-items-center ${sticker ? "h-20" : "h-11"}`}>
           {!src ? (
-            <span className="grid size-16 place-items-center rounded-[10px] bg-raised text-[11px] font-medium text-fg-3">Lottie</span>
+            <span className="grid size-16 place-items-center rounded-lg bg-raised text-xs font-medium text-fg-2">Lottie</span>
           ) : (
             <img
               src={src}
@@ -83,30 +101,20 @@ export const Tile = memo(function Tile({
           ) : null}
           {uploading ? <span aria-hidden className="spinner absolute" /> : null}
         </span>
-        <span className={`${labelClass} group-aria-pressed:text-fg group-data-pressed:text-fg`}>
-          {sticker ? item.name : middle(item.name)}
-        </span>
+        <TileName>{item.name}</TileName>
+        {uploading ? null : (
+          // A pointer shortcut into selecting; the keyboard has Space. Presses on it read as "add this one".
+          <span
+            data-check
+            aria-hidden
+            className={`absolute top-0 right-0 p-1.5 ${
+              selecting ? "" : "opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:none)]:hidden"
+            }`}
+          >
+            <CheckMark on={selecting && selected} />
+          </span>
+        )}
       </TileGridItem>
     </li>
   );
 });
-
-export function AddTile({ onClick, noun, large = false }: { onClick: () => void; noun: string; large?: boolean }) {
-  return (
-    <li className="min-w-0">
-      <Button
-        variant="ghost"
-        onClick={onClick}
-        aria-label={`Add ${noun}`}
-        className={`${tileClass} !h-auto !bg-transparent !font-normal`}
-      >
-        <span className={`grid w-full place-items-center ${large ? "h-20" : "h-11"}`}>
-          <span className="grid size-10 place-items-center rounded-full text-fg-3 shadow-[inset_0_0_0_1px_var(--color-line-strong)] group-hover:text-fg-2">
-            <PlusIcon size={16} />
-          </span>
-        </span>
-        <span className={`${labelClass} group-hover:text-fg-2`}>Upload</span>
-      </Button>
-    </li>
-  );
-}

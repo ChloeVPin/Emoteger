@@ -75,3 +75,51 @@ export const KINDS: Record<AssetKind, KindConfig> = {
 };
 
 export const FORMAT_LABEL = { 1: "PNG", 2: "Animated PNG", 3: "Lottie", 4: "GIF" } as const;
+
+function save(blob: Blob, name: string) {
+  const href = URL.createObjectURL(blob);
+  Object.assign(document.createElement("a"), { href, download: name }).click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+async function fetchFile(cfg: KindConfig, item: Item) {
+  const res = await fetch(cfg.downloadUrl(item));
+  if (!res.ok) throw new Error("Couldn't download");
+  return res.blob();
+}
+
+export const downloadOne = async (cfg: KindConfig, item: Item) => save(await fetchFile(cfg, item), cfg.downloadName(item));
+
+/** Saves several items as one .zip. Resolves to the names that couldn't be fetched. */
+export async function downloadMany(cfg: KindConfig, items: Item[], name: string): Promise<string[]> {
+  const files: Record<string, Uint8Array> = {};
+  const missed: string[] = [];
+  const queue = [...items];
+  await Promise.all(
+    Array.from({ length: 6 }, async () => {
+      for (let item = queue.shift(); item; item = queue.shift()) {
+        try {
+          const bytes = new Uint8Array(await (await fetchFile(cfg, item)).arrayBuffer());
+          files[zipEntryName(cfg.downloadName(item), files)] = bytes;
+        } catch {
+          missed.push(item.name);
+        }
+      }
+    }),
+  );
+  if (missed.length < items.length) {
+    const { zipSync } = await import("fflate");
+    save(new Blob([zipSync(files, { level: 0 }) as Uint8Array<ArrayBuffer>], { type: "application/zip" }), `${name}.zip`);
+  }
+  return missed;
+}
+
+/** A name that's free in the zip and can't act as a path: Discord allows repeats, and "/" in stickers. */
+export function zipEntryName(name: string, taken: Record<string, unknown>) {
+  const clean = name.replace(/[/\\:*?"<>|]+/g, "_").replace(/^\.+/, "_");
+  const dot = clean.lastIndexOf(".");
+  const used = new Set(Object.keys(taken).map((k) => k.toLowerCase()));
+  let entry = clean;
+  for (let i = 2; used.has(entry.toLowerCase()); i++) entry = `${clean.slice(0, dot)}_${i}${clean.slice(dot)}`;
+  return entry;
+}

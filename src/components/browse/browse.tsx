@@ -9,10 +9,9 @@ import {
   AlertDialogDescription,
   AlertDialogTitle,
 } from "@ui-sdk/react/alert-dialog";
-import { Meter, MeterIndicator, MeterLabel, MeterTrack, MeterValue } from "@ui-sdk/react/meter";
 import { useShortcut } from "@ui-sdk/react/shortcuts";
 import { toast } from "@ui-sdk/react/toast";
-import { Fragment, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { NAME_PATTERN, sanitizeName, uniqueName } from "@/lib/names";
 import {
   type AssetKind,
@@ -26,24 +25,30 @@ import {
 } from "@/lib/types";
 import { Button } from "../button";
 import { SearchButton, commandMenu } from "../command-menu";
-import { ArrowUpRightIcon, CheckIcon, ChevronsIcon, CompassIcon, PlusIcon } from "../icons";
+import { CheckIcon, ChevronsIcon, CompassIcon } from "../icons";
 import { bulk, useBulk } from "../manager/bulk";
+import { Overview } from "../manager/overview";
 import { Segmented } from "../manager/segmented";
 import type { Filter, Item } from "../manager/types";
-import { middle } from "../manager/tile";
+import { CheckMark, TileName, tileClass, tileImage } from "../manager/tile";
 import { useMediaQuery } from "../manager/use-media-query";
 import {
   Menu,
   MenuContent,
+  MenuGroup,
+  MenuGroupLabel,
   MenuItemIndicator,
   MenuRadioGroup,
   MenuRadioItem,
-  MenuSeparator,
   MenuTrigger,
   itemClass,
   popupClass,
 } from "../menu";
-import { PageHeader, headerButton } from "../page-header";
+import { backdropClass, dialogButton, dialogClass } from "../dialog-class";
+import { PageBody, PageHeader, headerSearch, tileColumns } from "../page";
+import { PickedList, SelectionBar } from "../picked";
+import { TilesSkeleton } from "../skeletons";
+import { Slots, countOf } from "../slots";
 import { TileGrid, TileGridItem } from "../tile-grid-parts";
 import { PackDetails, PackGrid } from "./packs";
 
@@ -67,6 +72,14 @@ const MODE_OPTIONS = [
   { value: "emote" as const, label: "Emotes" },
   { value: "sticker" as const, label: "Stickers" },
 ];
+
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: "all", label: "Static and animated" },
+  { value: "static", label: "Static only" },
+  { value: "animated", label: "Animated only" },
+];
+
+const ALL = "__all__";
 
 const keyOf = (i: Pick<CatalogItem, "source" | "id">) => `${i.source}:${i.id}`;
 
@@ -102,7 +115,7 @@ function CatalogTile({
   onBroken: (item: CatalogItem) => void;
 }) {
   const [hover, setHover] = useState(false);
-  const img = large ? "h-20 w-auto max-w-full object-contain" : "h-11 w-auto max-w-[min(100%,96px)] object-contain";
+  const img = tileImage(large);
   return (
     <li className="min-w-0">
       <TileGridItem
@@ -114,7 +127,7 @@ function CatalogTile({
         title={`${item.name}${item.author ? ` · by ${item.author}` : ""}`}
         onPointerEnter={() => setHover(true)}
         onPointerLeave={() => setHover(false)}
-        className="tile group relative flex aspect-square w-full flex-col items-center justify-center gap-2 rounded-tile px-1 pt-2 pb-1.5 outline-offset-0 data-disabled:pointer-events-none"
+        className={`${tileClass} data-disabled:pointer-events-none`}
       >
         <span className={`relative grid w-full place-items-center ${large ? "h-20" : "h-11"}`}>
           <img
@@ -130,15 +143,10 @@ function CatalogTile({
             <img src={item.animatedPreview} alt="" draggable={false} className={`absolute ${img}`} />
           ) : null}
         </span>
-        <span className={`w-full truncate text-center text-[11px] leading-[14px] ${added ? "text-fg-3" : "text-fg-3 group-aria-pressed:text-fg group-data-pressed:text-fg"}`}>
-          {added ? "Added" : large ? item.name : middle(item.name)}
-        </span>
+        <TileName>{added ? "Added" : item.name}</TileName>
         {selected || added ? (
-          <span
-            aria-hidden
-            className={`absolute top-1.5 right-1.5 grid size-4 place-items-center rounded-full ${added ? "bg-raised text-fg-3" : "bg-fg text-bg"}`}
-          >
-            <CheckIcon size={10} strokeWidth={2.25} />
+          <span aria-hidden className={`absolute top-1.5 right-1.5 ${added ? "text-fg-3" : ""}`}>
+            {added ? <CheckIcon size={12} /> : <CheckMark on />}
           </span>
         ) : null}
       </TileGridItem>
@@ -146,46 +154,35 @@ function CatalogTile({
   );
 }
 
-function SkeletonGrid() {
+function Choices({ label, value, onChange, options }: { label: string; value: string; onChange: (id: string) => void; options: CatalogCategory[] }) {
   return (
-    <ul aria-hidden className="grid grid-cols-[repeat(auto-fill,minmax(76px,1fr))] gap-1 sm:grid-cols-[repeat(auto-fill,minmax(88px,1fr))]">
-      {Array.from({ length: 30 }, (_, i) => (
-        <li key={i} className="flex aspect-square flex-col items-center justify-center gap-2">
-          <span className="size-11 animate-pulse rounded-[10px] bg-raised motion-reduce:animate-none" style={{ animationDelay: `${(i % 6) * 80}ms` }} />
-          <span className="h-2 w-12 animate-pulse rounded-full bg-raised motion-reduce:animate-none" style={{ animationDelay: `${(i % 6) * 80}ms` }} />
-        </li>
-      ))}
-    </ul>
+    <MenuGroup className="not-first:mt-1 not-first:border-t not-first:border-line not-first:pt-1">
+      <MenuGroupLabel className="px-2 pt-1.5 pb-1 text-xs font-medium text-fg-3">{label}</MenuGroupLabel>
+      <MenuRadioGroup value={value} onValueChange={(id) => onChange(String(id))}>
+        {options.map((o) => (
+          <MenuRadioItem key={o.id} value={o.id} label={o.name} closeOnSelect className={itemClass}>
+            <span className="flex-1">{o.name}</span>
+            {o.count ? <span className="tabular text-xs text-fg-3">{o.count.toLocaleString()}</span> : null}
+            <span className="size-3.5">
+              <MenuItemIndicator>
+                <CheckIcon size={14} />
+              </MenuItemIndicator>
+            </span>
+          </MenuRadioItem>
+        ))}
+      </MenuRadioGroup>
+    </MenuGroup>
   );
 }
 
-function Slots({ label, used, adding, limit }: { label: string; used: number; adding: number; limit: number }) {
-  const over = used + adding - limit;
-  const pct = (n: number) => `${Math.min(100, (n / Math.max(1, limit)) * 100)}%`;
-  return (
-    <Meter
-      value={used + adding}
-      min={0}
-      max={Math.max(1, limit)}
-      getValueLabel={(v) => `${v} of ${limit} slots`}
-    >
-      <div className="flex h-6 items-center justify-between">
-        <MeterLabel className="text-fg-2">{label}</MeterLabel>
-        <MeterValue className="tabular text-fg-3">
-          <span className={over > 0 ? "text-danger" : "text-fg"}>{used + adding}</span> / {limit}
-        </MeterValue>
-      </div>
-      <MeterTrack className="relative mt-1 h-[3px] w-full overflow-hidden rounded-full bg-line">
-        <MeterIndicator className="sr-only" />
-        <div className="absolute inset-y-0 left-0 rounded-full bg-fg-2 transition-[width] duration-300 motion-reduce:transition-none" style={{ width: pct(used) }} />
-        <div
-          className={`absolute inset-y-0 rounded-full transition-[left,width] duration-300 motion-reduce:transition-none ${over > 0 ? "bg-danger" : "bg-fg-2/45"}`}
-          style={{ left: pct(used), width: pct(Math.max(0, Math.min(adding, limit - used + Math.max(0, over)))) }}
-        />
-      </MeterTrack>
-      {over > 0 ? <p className="mt-1.5 text-[12px] text-danger">{over} over the limit</p> : null}
-    </Meter>
-  );
+/**
+ * What the server has right now: what the page loaded with, plus what changed since. Uploads still
+ * on their way count too, under their key until they have an id.
+ */
+function ownedNow(guildId: string, kind: AssetKind, loaded: Omit<Item, "key">[]) {
+  const here = loaded.filter((i) => !bulk.wasDeleted(i.id));
+  const known = new Set(here.map((i) => i.id));
+  return [...here.map((i) => ({ ...i, key: i.id })), ...bulk.extras(guildId, kind).filter((i) => !known.has(i.id))].map(({ id, key, name, animated }) => ({ id: id || key, name, animated }));
 }
 
 export function Browse({
@@ -218,11 +215,7 @@ export function Browse({
   const [state, setState] = useState<"loading" | "ready" | "more" | "error">(() => (initial ? "ready" : "loading"));
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Map<string, CatalogItem>>(() => new Map());
-  const [owned, setOwned] = useState(() => ({
-    emote: existing.map((e) => ({ name: e.name, animated: e.animated })),
-    sticker: existingStickers.map((e) => ({ name: e.name, animated: e.animated })),
-  }));
-  const [added, setAdded] = useState<Set<string>>(() => new Set());
+  const [owned, setOwned] = useState(() => ({ emote: ownedNow(guild.id, "emote", existing), sticker: ownedNow(guild.id, "sticker", existingStickers) }));
   const [retry, setRetry] = useState(0);
   const [broken, setBroken] = useState<Set<string>>(() => new Set(brokenKeys));
   const dq = useDeferredValue(query);
@@ -231,21 +224,13 @@ export function Browse({
   const sentinel = useRef<HTMLDivElement>(null);
   const request = useRef<AbortController | null>(null);
 
-  const used = useMemo(() => {
-    const list = owned[kind];
-    const animated = list.filter((e) => e.animated).length;
-    return { static: list.length - animated, animated, total: list.length };
-  }, [owned, kind]);
-  const stickerLimit = guild.stickerLimit;
-  const picking = useMemo(() => {
-    const list = [...selected.values()];
-    const animated = list.filter((i) => i.animated).length;
-    return { static: list.length - animated, animated, total: list.length };
-  }, [selected]);
+  const used = useMemo(() => ({ emote: countOf(owned.emote), sticker: countOf(owned.sticker) }), [owned]);
+  const adding = useMemo(() => countOf(selected.values()), [selected]);
+  const picking = selected.size;
   const overLimit =
     kind === "sticker"
-      ? used.total + picking.total > stickerLimit
-      : used.static + picking.static > guild.limit || used.animated + picking.animated > guild.limit;
+      ? owned.sticker.length + picking > guild.stickerLimit
+      : used.emote.static + adding.static > guild.limit || used.emote.animated + adding.animated > guild.limit;
 
   const params = useCallback(
     (page: number) =>
@@ -320,18 +305,22 @@ export function Browse({
     return () => io.disconnect();
   }, [state, nextPage, load]);
 
-  useEffect(
-    () =>
-      bulk.onAdded((gid, emote, key) => {
-        if (gid !== guild.id) return;
-        setAdded((prev) => new Set(prev).add(key));
-        const k = SOURCE_KIND[key.split(":")[0] as CatalogSource] ?? "emote";
-        setOwned((prev) => ({ ...prev, [k]: [...prev[k], { name: emote.name, animated: emote.animated }] }));
+  useEffect(() => {
+    const offs = [
+      bulk.onAdded((gid, k, { id, name, animated }, key) => {
+        if (gid === guild.id) setOwned((prev) => ({ ...prev, [k]: [...prev[k].filter((e) => e.id !== key), { id, name, animated }] }));
       }),
-    [guild.id],
-  );
-  // Imports from an earlier visit live in the bulk store; `added` only tracks this mount's.
-  const isAdded = useCallback((key: string) => added.has(key) || bulk.wasImported(guild.id, key), [added, guild.id]);
+      bulk.onDropped((keys) =>
+        setOwned((prev) => ({ emote: prev.emote.filter((e) => !keys.includes(e.id)), sticker: prev.sticker.filter((e) => !keys.includes(e.id)) })),
+      ),
+      bulk.onDeleted((gid, k, id) => {
+        if (gid === guild.id) setOwned((prev) => ({ ...prev, [k]: prev[k].filter((e) => e.id !== id) }));
+      }),
+    ];
+    return () => offs.forEach((off) => off());
+  }, [guild.id]);
+  /** Imported this session and still there. Changes along with `owned`. */
+  const isAdded = useCallback((key: string) => bulk.wasImported(guild.id, key), [guild.id]);
 
   const markBroken = useCallback((item: CatalogItem) => {
     const key = keyOf(item);
@@ -401,7 +390,7 @@ export function Browse({
   });
 
   const add = () => {
-    if (!picking.total || overLimit) return;
+    if (!picking || overLimit) return;
     const taken = new Set(owned[kind].map((e) => e.name.toLowerCase()));
     const targets = [...selected.values()].map((item) => {
       const base =
@@ -440,282 +429,188 @@ export function Browse({
     switchSource(SOURCES[k][0]!.value);
   };
 
-  const filterOptions = [
-    { value: "all" as const, label: "All" },
-    { value: "static" as const, label: "Static" },
-    { value: "animated" as const, label: "Animated" },
-  ];
-
-  const lastPicked = [...selected.values()].at(-1) ?? null;
   const selectedKeys = useMemo(() => [...selected.keys()], [selected]);
+
+  const clear = {
+    label: "Clear",
+    run: () => {
+      selectedRef.current = new Map();
+      setSelected(new Map());
+    },
+  };
+  const noun = (n: number) => (kind === "sticker" ? (n === 1 ? "sticker" : "stickers") : n === 1 ? "emote" : "emotes");
+
+  const view = [
+    SOURCES[kind].find((s) => s.value === source)!.label,
+    category?.name,
+    filter === "all" ? null : filter === "static" ? "Static" : "Animated",
+  ];
 
   return (
     <>
       <PageHeader icon={<CompassIcon />} title="Browse">
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 lg:flex-nowrap lg:justify-end">
-          <Segmented
-            size="sm"
-            label="Type"
-            options={MODE_OPTIONS}
-            value={mode === "packs" ? "packs" : kind}
-            onChange={(v) => {
-              if (v === "packs") return setMode("packs");
-              setMode("browse");
-              switchKind(v);
-            }}
-          />
-          {mode === "browse" ? (
-            <>
-              <Segmented size="sm" label="Source" options={SOURCES[kind]} value={source} onChange={switchSource} />
-              {source === "emojigg" ? (
-                <Menu>
-                  <MenuTrigger aria-label="Category" className={`${headerButton} bg-raised pr-1.5 pl-2.5`}>
-                    <span className="max-w-[14ch] truncate">{category?.name ?? "All categories"}</span>
-                    <ChevronsIcon size={12} className="text-fg-3" />
-                  </MenuTrigger>
-                  <MenuContent sideOffset={6} align="start" className={`${popupClass} max-h-[min(380px,var(--available-height))] overflow-y-auto`}>
-                    {/* Controlled: an adult category only takes effect once the age prompt is answered. */}
-                    <MenuRadioGroup
-                      value={category?.id ?? "__all__"}
-                      onValueChange={(id) => chooseCategory(categories.find((c) => c.id === id) ?? null)}
-                    >
-                      {[{ id: "__all__", name: "All categories" } as CatalogCategory, ...categories].map((c) => (
-                        <Fragment key={c.id}>
-                          {c.adult ? <MenuSeparator className="-mx-1 my-1 h-px bg-line" /> : null}
-                          <MenuRadioItem value={c.id} label={c.name} closeOnSelect className={itemClass}>
-                            <span className="flex-1">{c.name}</span>
-                            {c.adult ? (
-                              <span className="rounded-[4px] px-1 text-[11px] font-medium text-fg-3 shadow-[inset_0_0_0_1px_var(--color-line-strong)]">18+</span>
-                            ) : null}
-                            {c.count ? <span className="tabular text-[12px] text-fg-3">{c.count.toLocaleString()}</span> : null}
-                            <MenuItemIndicator className="grid text-fg-2">
-                              <CheckIcon size={14} />
-                            </MenuItemIndicator>
-                          </MenuRadioItem>
-                        </Fragment>
-                      ))}
-                    </MenuRadioGroup>
-                  </MenuContent>
-                </Menu>
-              ) : null}
-              <SearchButton
-                label={`Search ${SOURCE_NAME[source]}`}
-                query={query}
-                onOpen={openSearch}
-                onClear={() => setQuery("")}
-                className="order-last basis-full sm:order-none sm:max-w-56 sm:flex-1 sm:basis-auto lg:w-52 lg:flex-none"
-              />
-              {kind === "emote" ? (
-                <div className="ml-auto lg:ml-0">
-                  <Segmented size="sm" label="Filter" options={filterOptions} value={filter} onChange={setFilter} />
-                </div>
-              ) : null}
-            </>
-          ) : null}
-        </div>
+        <Segmented
+          label="Type"
+          options={MODE_OPTIONS}
+          value={mode === "packs" ? "packs" : kind}
+          onChange={(v) => {
+            if (v === "packs") return setMode("packs");
+            setMode("browse");
+            switchKind(v);
+          }}
+        />
+        {mode === "browse" ? (
+          <>
+            <Menu>
+              <MenuTrigger className="pressable inline-flex h-7 max-w-52 min-w-0 items-center gap-1.5 rounded-md px-2 text-sm font-medium text-fg-2 data-open:bg-hover data-open:text-fg max-sm:ml-auto [@media(hover:hover)]:hover:bg-hover [@media(hover:hover)]:hover:text-fg">
+                <span className="truncate">
+                  <span className="sr-only">Showing </span>
+                  {view.filter(Boolean).join(" · ")}
+                </span>
+                <ChevronsIcon size={12} className="shrink-0 text-fg-3" />
+              </MenuTrigger>
+              <MenuContent sideOffset={6} align="end" className={`${popupClass} max-h-[min(440px,var(--available-height))] overflow-y-auto`}>
+                <Choices label="Source" value={source} onChange={(v) => switchSource(v as CatalogSource)} options={SOURCES[kind].map((s) => ({ id: s.value, name: s.label }))} />
+                {kind === "emote" ? (
+                  <Choices label="Show" value={filter} onChange={(v) => setFilter(v as Filter)} options={FILTERS.map((f) => ({ id: f.value, name: f.label }))} />
+                ) : null}
+                {source === "emojigg" && categories.length ? (
+                  // Controlled: an adult category only takes effect once the age prompt is answered.
+                  <Choices
+                    label="Category"
+                    value={category?.id ?? ALL}
+                    onChange={(id) => chooseCategory(categories.find((c) => c.id === id) ?? null)}
+                    options={[{ id: ALL, name: "All categories" }, ...categories]}
+                  />
+                ) : null}
+              </MenuContent>
+            </Menu>
+            <SearchButton
+              label={`Search ${SOURCE_NAME[source]}`}
+              query={query}
+              onOpen={openSearch}
+              onClear={() => setQuery("")}
+              className={headerSearch}
+            />
+          </>
+        ) : null}
       </PageHeader>
 
       {mode === "packs" ? (
-        <div className="lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <section aria-label="Packs" className="emote-scroll min-w-0 px-2 pt-3 pb-32 sm:px-3 lg:overflow-y-auto lg:pb-10">
-            {!isDesktop && pack ? (
-              <div className="mb-3 overflow-hidden rounded-[16px] bg-surface lg:hidden">
-                <PackDetails pack={pack} guild={guild} owned={owned} busy={busy} />
-              </div>
-            ) : null}
-            <PackGrid packs={packs} selected={packId} onSelect={setPackId} />
-          </section>
-          <aside
-            aria-label="Pack"
-            data-agent-hidden={!isDesktop ? "" : undefined}
-            className="hidden min-h-0 flex-col border-l border-line lg:flex"
-          >
-            {isDesktop && pack ? (
+        <PageBody
+          label="Packs"
+          sideLabel="Pack"
+          desktop={isDesktop}
+          side={
+            isDesktop && pack ? (
               <PackDetails key={pack.id} pack={pack} guild={guild} owned={owned} busy={busy} />
             ) : (
-              <p className="p-4 text-[12px] leading-[18px] text-fg-3">
-                Packs are hand-picked sets with a bit of history behind them. Open one to see what&rsquo;s inside,
-                then add the whole set to <span dir="auto">{guild.name}</span> at once, or download it.
-              </p>
-            )}
-          </aside>
-        </div>
+              <Overview kind="emote" guild={guild} used={used.emote} />
+            )
+          }
+        >
+          {!isDesktop && pack ? (
+            <div className="mb-3 overflow-hidden rounded-lg bg-surface lg:hidden">
+              <PackDetails pack={pack} guild={guild} owned={owned} busy={busy} />
+            </div>
+          ) : null}
+          <PackGrid packs={packs} selected={packId} onSelect={setPackId} />
+        </PageBody>
       ) : (
-        <div className="lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <div className="flex min-w-0 flex-col lg:min-h-0">
-            <section aria-label="Results" className="emote-scroll min-w-0 flex-1 px-2 pt-3 pb-32 sm:px-3 lg:overflow-y-auto lg:pb-10">
-              {state === "loading" ? (
-                <SkeletonGrid />
-              ) : state === "error" && items.length === 0 ? (
-                <div className="grid min-h-[40dvh] place-items-center px-6 text-center">
-                  <div>
-                    <p className="font-medium">{error}</p>
-                    <p className="mt-1 text-fg-2">The catalog didn&rsquo;t answer. Your server isn&rsquo;t affected.</p>
-                    <Button className="mt-4" onClick={() => setRetry((n) => n + 1)}>
-                      Try again
-                    </Button>
-                  </div>
-                </div>
-              ) : visible.length === 0 && state !== "more" ? (
-                <p className="px-6 py-24 text-center text-fg-2">
-                  Nothing on {SOURCE_NAME[source]} matches{query ? <> &ldquo;{query.trim()}&rdquo;</> : " this filter"}.
-                </p>
-              ) : (
-                <>
-                  <TileGrid
-                    multiple
-                    aria-label={`${SOURCE_NAME[source]} catalog`}
-                    value={selectedKeys}
-                    onValueChange={(next) => {
-                      const keys = Array.isArray(next) ? next : [];
-                      const map = new Map<string, CatalogItem>();
-                      for (const key of keys) {
-                        const existingItem = selectedRef.current.get(key) ?? visibleMap.get(key);
-                        if (existingItem) map.set(key, existingItem);
-                      }
-                      selectedRef.current = map;
-                      setSelected(map);
-                    }}
-                    className={`grid gap-1 ${
-                      kind === "sticker"
-                        ? "grid-cols-[repeat(auto-fill,minmax(104px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(128px,1fr))]"
-                        : "grid-cols-[repeat(auto-fill,minmax(76px,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(88px,1fr))]"
-                    }`}
-                  >
-                    {visible.map((item, index) => (
-                      <CatalogTile
-                        key={keyOf(item)}
-                        item={item}
-                        index={index}
-                        selected={selected.has(keyOf(item))}
-                        added={isAdded(keyOf(item))}
-                        onBroken={markBroken}
-                        large={kind === "sticker"}
-                      />
-                    ))}
-                  </TileGrid>
-                  <div ref={sentinel} className="flex h-16 items-center justify-center text-[12px] text-fg-3">
-                    {state === "more" ? <span className="spinner" aria-label="Loading more" /> : null}
-                    {state === "error" ? (
-                      <Button variant="ghost" onClick={() => nextPage && void load(nextPage)} className="!h-7 !text-[12px]">
-                        Couldn&rsquo;t load more. Try again
-                      </Button>
-                    ) : null}
-                    {state === "ready" && !nextPage ? "That’s everything" : null}
-                  </div>
-                </>
-              )}
-            </section>
-          </div>
-
-          <aside
-            aria-label="Selection"
-            data-agent-hidden={!isDesktop ? "" : undefined}
-            className="hidden min-h-0 flex-col border-l border-line lg:flex"
-          >
-            <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4 [scrollbar-width:thin]">
-              <div className="flex flex-col gap-4">
-                {kind === "sticker" ? (
-                  <Slots label="Stickers" used={used.total} adding={picking.total} limit={stickerLimit} />
-                ) : (
-                  <>
-                    <Slots label="Static" used={used.static} adding={picking.static} limit={guild.limit} />
-                    <Slots label="Animated" used={used.animated} adding={picking.animated} limit={guild.limit} />
-                  </>
-                )}
+        <PageBody
+          label="Results"
+          sideLabel="Selection"
+          desktop={isDesktop}
+          side={
+            <>
+              <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-4 [scrollbar-width:thin]">
+                <Slots kind={kind} guild={guild} used={used[kind]} adding={adding} />
+                {picking ? (
+                  <PickedList
+                    items={[...selected.values()].map((i) => ({ key: keyOf(i), name: i.name, src: i.preview }))}
+                    onRemove={(key) => toggle(selected.get(key)!)}
+                    action={clear}
+                  />
+                ) : null}
               </div>
-
-              {picking.total ? (
-                <div>
-                  <div className="flex h-6 items-center justify-between">
-                    <span className="font-medium">{picking.total} selected</span>
-                    <Button
-                      variant="ghost"
-                      onClick={() => {
-                        selectedRef.current = new Map();
-                        setSelected(new Map());
-                      }}
-                      className="!h-6 !px-1.5 !text-[12px] text-fg-3 hover:text-fg"
-                    >
-                      Clear selection
-                    </Button>
-                  </div>
-                  <ul className="mt-2 grid grid-cols-6 gap-1">
-                    {[...selected.values()].map((item) => (
-                      <li key={keyOf(item)}>
-                        <Button
-                          variant="ghost"
-                          aria-label={`Remove ${item.name}`}
-                          title={`Remove ${item.name}`}
-                          onClick={() => toggle(item)}
-                          className="!grid aspect-square !h-auto w-full place-items-center !rounded-[8px] !bg-bg !p-0 [@media(hover:hover)]:hover:!bg-raised"
-                        >
-                          <img src={item.preview} alt="" className="h-7 w-auto max-w-[80%] object-contain" draggable={false} />
-                        </Button>
-                      </li>
-                    ))}
-                  </ul>
-                  {lastPicked ? (
-                    <a
-                      href={lastPicked.page}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="mt-3 flex items-center gap-1 text-[12px] text-fg-3 hover:text-fg-2"
-                    >
-                      <span className="truncate">
-                        {lastPicked.name}
-                        {lastPicked.author ? ` by ${lastPicked.author}` : ""} on {SOURCE_NAME[lastPicked.source]}
-                      </span>
-                      <ArrowUpRightIcon size={12} className="shrink-0" />
-                    </a>
-                  ) : null}
-                </div>
-              ) : (
-                <p className="text-[12px] leading-[18px] text-fg-3">
-                  Select {kind === "sticker" ? "stickers" : "emotes"} to add them to <span dir="auto">{guild.name}</span>{" "}
-                  together. Names are fitted to Discord&rsquo;s rules and kept unique.
+              <div className="border-t border-line p-4">
+                <Button variant="primary" className="w-full" disabled={!picking || overLimit || busy} onClick={add}>
+                  {picking ? `Add ${picking} ${noun(picking)}` : `Add ${noun(2)}`}
+                </Button>
+                <p className="mt-3 text-xs text-fg-3">
+                  {kind === "sticker"
+                    ? "Noto Animated Emoji by Google (CC BY 4.0) and Fluent Emoji by Microsoft (MIT)."
+                    : "Uploaded by the communities of emoji.gg and 7TV. Credit their creators."}
                 </p>
-              )}
+              </div>
+            </>
+          }
+        >
+          {state === "loading" ? (
+            <TilesSkeleton large={kind === "sticker"} />
+          ) : state === "error" && items.length === 0 ? (
+            <div className="grid min-h-[40dvh] place-items-center px-6 text-center">
+              <div>
+                <p className="text-md font-semibold">{SOURCE_NAME[source]} didn&rsquo;t answer</p>
+                <p className="mt-1 text-fg-2">{error}. Your server isn&rsquo;t affected.</p>
+                <Button className="mt-5" onClick={() => setRetry((n) => n + 1)}>
+                  Try again
+                </Button>
+              </div>
             </div>
-            <div className="border-t border-line p-4">
-              <Button variant="sun" className="w-full" disabled={!picking.total || overLimit || busy} onClick={add}>
-                <PlusIcon size={15} />
-                {picking.total
-                  ? `Add ${picking.total} ${kind === "sticker" ? (picking.total === 1 ? "sticker" : "stickers") : picking.total === 1 ? "emote" : "emotes"}`
-                  : kind === "sticker"
-                    ? "Add stickers"
-                    : "Add emotes"}
-              </Button>
-              <p className="mt-3 text-[11px] leading-4 text-fg-3">
-                {kind === "sticker"
-                  ? "Noto Animated Emoji by Google (CC BY 4.0) and Fluent Emoji by Microsoft (MIT)."
-                  : "Emotes on emoji.gg and 7TV are uploaded by their communities. Credit their creators."}
-              </p>
-            </div>
-          </aside>
-        </div>
+          ) : visible.length === 0 && state !== "more" ? (
+            <p className="px-6 py-24 text-center text-fg-2 [overflow-wrap:anywhere]">
+              Nothing on {SOURCE_NAME[source]} matches{query ? <> &ldquo;{query.trim()}&rdquo;</> : " this filter"}.
+            </p>
+          ) : (
+            <>
+              <TileGrid
+                multiple
+                toggles
+                aria-label={`${SOURCE_NAME[source]} catalog`}
+                value={selectedKeys}
+                onValueChange={(keys) => {
+                  const map = new Map<string, CatalogItem>();
+                  for (const key of keys) {
+                    const item = selectedRef.current.get(key) ?? visibleMap.get(key);
+                    if (item) map.set(key, item);
+                  }
+                  selectedRef.current = map;
+                  setSelected(map);
+                }}
+                className={tileColumns(kind === "sticker")}
+              >
+                {visible.map((item, index) => (
+                  <CatalogTile
+                    key={keyOf(item)}
+                    item={item}
+                    index={index}
+                    selected={selected.has(keyOf(item))}
+                    added={isAdded(keyOf(item))}
+                    onBroken={markBroken}
+                    large={kind === "sticker"}
+                  />
+                ))}
+              </TileGrid>
+              <div ref={sentinel} className="flex h-16 items-center justify-center text-xs text-fg-3">
+                {state === "more" ? <span className="spinner" aria-label="Loading more" /> : null}
+                {state === "error" ? (
+                  <Button variant="ghost" onClick={() => nextPage && void load(nextPage)}>
+                    Couldn&rsquo;t load more. Try again
+                  </Button>
+                ) : null}
+              </div>
+            </>
+          )}
+        </PageBody>
       )}
 
-      {!isDesktop && mode === "browse" && picking.total ? (
-        <div className="phase-in fixed inset-x-3 bottom-3 z-40 flex items-center gap-2 rounded-[14px] bg-overlay p-2 pl-3.5 shadow-(--shadow-float) [margin-bottom:env(safe-area-inset-bottom)] lg:hidden">
-          <span className="min-w-0 flex-1 truncate">
-            <span className="font-medium">{picking.total} selected</span>
-            {overLimit ? <span className="text-danger"> · over the limit</span> : null}
-          </span>
-          <Button
-            variant="ghost"
-            onClick={() => {
-              selectedRef.current = new Map();
-              setSelected(new Map());
-            }}
-            className="rounded-concentric !px-2.5"
-          >
-            Clear selection
+      {!isDesktop && mode === "browse" && picking ? (
+        <SelectionBar count={picking} note={overLimit ? "Not enough slots" : null} action={clear}>
+          <Button variant="primary" disabled={overLimit || busy} onClick={add}>
+            Add {picking}
           </Button>
-          <Button variant="sun" disabled={overLimit || busy} onClick={add} className="rounded-concentric">
-            Add {picking.total}
-          </Button>
-        </div>
+        </SelectionBar>
       ) : null}
 
       <AlertDialog
@@ -730,26 +625,19 @@ export function Browse({
           }
         }}
       >
-        <AlertDialogBackdrop className="fixed inset-0 z-50 m-0 border-0 bg-black/55 p-0 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none" />
-        <AlertDialogContent className="fixed inset-x-0 top-[round(down,calc(50dvh-120px),1px)] bottom-auto z-50 mx-auto my-0 h-fit w-[380px] max-w-[calc(100vw-2rem)] rounded-[24px] border-0 bg-overlay p-4 shadow-(--shadow-float) outline-none transition-[scale,opacity] duration-150 ease-[var(--ease-out)] data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-starting-style:scale-[0.96] data-starting-style:opacity-0 motion-reduce:transition-none">
-          <AlertDialogTitle className="display text-[15px] font-semibold">Are you 18 or older?</AlertDialogTitle>
+        <AlertDialogBackdrop className={backdropClass} />
+        <AlertDialogContent className={dialogClass}>
+          <AlertDialogTitle className="display text-md font-semibold">Are you 18 or older?</AlertDialogTitle>
           <AlertDialogDescription className="mt-1.5 text-fg-2">
             The NSFW category has sexual and explicit emotes uploaded to emoji.gg. Anything you add will be visible to
-            everyone in your server.
+            everyone in your server. We&rsquo;ll remember your answer on this device.
           </AlertDialogDescription>
-          <div className="mt-5 grid grid-cols-2 gap-2 rounded-concentric">
-            <AlertDialogClose className="pressable h-8 rounded-concentric bg-raised text-[13px] font-medium text-fg">
-              Cancel
-            </AlertDialogClose>
-            <AlertDialogClose
-              value="confirm"
-              data-agent-confirm="Shows adult (18+) emotes from emoji.gg"
-              className="pressable h-8 rounded-concentric bg-raised text-[13px] font-medium text-fg"
-            >
+          <div className="mt-5 grid grid-cols-2 gap-2">
+            <AlertDialogClose className={dialogButton}>Cancel</AlertDialogClose>
+            <AlertDialogClose value="confirm" data-agent-confirm="Shows adult (18+) emotes from emoji.gg" className={dialogButton}>
               I&rsquo;m 18 or older
             </AlertDialogClose>
           </div>
-          <p className="mt-3 text-center text-[11.5px] text-fg-3">Remembered on this device.</p>
         </AlertDialogContent>
       </AlertDialog>
     </>

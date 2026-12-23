@@ -48,14 +48,14 @@ export function HoldToDelete({
   return (
     <Button
       ref={ref}
-      variant="ghost"
+      variant="danger"
       disabled={disabled}
       data-agent-confirm={confirm}
       onClick={(_, { source }) => {
         if (source === "agent") confirmRef.current();
       }}
       onContextMenu={(e) => e.preventDefault()}
-      className={`group relative !h-8 w-full touch-none overflow-hidden !rounded-[8px] !px-3 !text-danger disabled:!text-fg-3 data-disabled:!text-fg-3 [@media(hover:hover)]:hover:!bg-danger/[0.08] ${className}`}
+      className={`group relative w-full touch-none overflow-hidden ${className}`}
     >
       <span className="flex items-center justify-center gap-2">{content}</span>
       <span

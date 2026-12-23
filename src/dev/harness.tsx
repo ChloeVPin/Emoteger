@@ -10,31 +10,21 @@ import { type DataSet, devEmotes, devGuild, devGuilds, devStickers, devUser } fr
 const SETS: DataSet[] = ["demo", "worst", "empty", "one", "huge"];
 const SCREENS = ["servers", "emotes", "stickers", "browse"] as const;
 
-/** Dev-only stress harness: real components, worst-case Discord-shaped data. */
+/** Dev-only: the real screens with made-up servers, so they work without a Discord account. */
 export function DevHarness({ searchParams: sp }: { searchParams: Record<string, string | string[] | undefined> }) {
-  const set = (SETS.includes(sp.data as DataSet) ? sp.data : "worst") as DataSet;
+  const set = (SETS.includes(sp.data as DataSet) ? sp.data : "demo") as DataSet;
   const screen = SCREENS.find((s) => s === sp.screen) ?? "emotes";
   const user = devUser(set);
 
   // ?loading=1 shows the loading frame for the chosen screen, to compare against the real one.
   const loading = sp.loading === "1";
   const section = screen === "stickers" ? "sticker" : screen === "browse" ? "browse" : "emote";
-  // ?theme=dark previews the alternate theme; anything else keeps the app's own.
-  const theme = sp.theme === "dark" ? "dark" : undefined;
-  const href = (over: { screen?: string; data?: string; theme?: string }) => {
-    const params = new URLSearchParams({ screen, data: set });
-    if (sp.theme) params.set("theme", String(sp.theme));
-    for (const [k, v] of Object.entries(over)) {
-      if (v === undefined) params.delete(k);
-      else params.set(k, v);
-    }
-    return `/dev?${params}`;
-  };
+  const href = (over: { screen?: string; data?: string }) => `/dev?${new URLSearchParams({ screen, data: set, ...over })}`;
   const pill = (active: boolean) =>
     `rounded-full px-2.5 py-1 transition-colors ${active ? "bg-fg text-bg" : "[@media(hover:hover)]:hover:bg-hover"}`;
 
   return (
-    <div data-theme={theme} className="min-h-dvh bg-bg text-fg">
+    <div className="min-h-dvh bg-bg text-fg">
       {screen === "servers" ? (
         loading ? (
           <ServersSkeleton />
@@ -42,7 +32,7 @@ export function DevHarness({ searchParams: sp }: { searchParams: Record<string, 
           <>
             <AppHeader user={user} />
             <main className="enter mx-auto max-w-[600px] px-4 pt-10 pb-24 sm:pt-16">
-              <h1 className="display px-3 text-[20px] font-semibold">Servers</h1>
+              <h1 className="display px-3 text-lg font-semibold">Servers</h1>
               <ServerList guilds={devGuilds(set)} inviteUrl={() => "#"} />
             </main>
           </>
@@ -83,10 +73,6 @@ export function DevHarness({ searchParams: sp }: { searchParams: Record<string, 
             {d}
           </a>
         ))}
-        <span className="mx-1 w-px bg-line-strong" />
-        <a href={href({ theme: theme ? undefined : "dark" })} className={pill(Boolean(theme))}>
-          theme: {theme ?? "light"}
-        </a>
       </nav>
     </div>
   );

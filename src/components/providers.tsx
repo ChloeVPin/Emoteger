@@ -2,12 +2,11 @@
 
 import "./agent";
 import { Toast, ToastAction, ToastDescription, ToastRegion, ToastTitle } from "@ui-sdk/react/toast";
-import { MotionConfig } from "motion/react";
 import { CheckIcon, CloseIcon } from "./icons";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <MotionConfig reducedMotion="user" transition={{ type: "spring", bounce: 0, duration: 0.35 }}>
+    <>
       {children}
       <ToastRegion side="bottom" align="center" data-agent-hidden>
         {(item) => (
@@ -24,11 +23,11 @@ export function Providers({ children }: { children: React.ReactNode }) {
               {item.description ? <ToastDescription className="truncate text-fg-2" /> : null}
             </div>
             {item.action ? (
-              <ToastAction className="pressable h-6 shrink-0 rounded-[6px] bg-raised px-2 text-[12px] font-medium text-fg" />
+              <ToastAction className="pressable h-6 shrink-0 rounded-sm bg-raised px-2 text-xs font-medium text-fg" />
             ) : null}
           </Toast>
         )}
       </ToastRegion>
-    </MotionConfig>
+    </>
   );
 }

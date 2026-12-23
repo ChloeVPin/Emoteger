@@ -18,7 +18,7 @@ import { useRouter } from "next/navigation";
 import { Fragment, useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import type { GuildSummary } from "@/lib/types";
 import { GuildIcon } from "./avatar";
-import { Button } from "./button";
+import { Button, Kbd } from "./button";
 import {
   CheckIcon,
   CloseIcon,
@@ -29,7 +29,6 @@ import {
   ServersIcon,
   SmileIcon,
   StickerIcon,
-  TrashIcon,
 } from "./icons";
 import { type Section, sectionPath, useSection } from "./manager/sections";
 
@@ -67,7 +66,7 @@ const useMenu = () =>
     () => state,
   );
 
-export type PageCommand = "upload" | "delete-all";
+export type PageCommand = "upload" | "select-all";
 export const PAGE_COMMAND = "emoteger:command";
 
 type Row = {
@@ -135,7 +134,7 @@ export function CommandMenu({ guildId, guilds }: { guildId: string; guilds: Guil
     if (section !== "browse") {
       list.push(
         { id: "upload", group: "Actions", label: `Upload ${noun}`, icon: <PlusIcon />, keywords: ["Actions", "add", "new", "file"], run: page("upload") },
-        { id: "delete-all", group: "Actions", label: `Delete all ${noun}…`, icon: <TrashIcon />, keywords: ["Actions", "remove", "clear"], run: page("delete-all") },
+        { id: "select-all", group: "Actions", label: `Select all ${noun}`, icon: <CheckIcon />, keywords: ["Actions", "delete", "remove", "download"], run: page("select-all") },
       );
     }
     list.push(
@@ -222,7 +221,7 @@ export function CommandMenu({ guildId, guilds }: { guildId: string; guilds: Guil
         // Run after the dialog begins closing so navigation or the file picker receives focus.
         window.setTimeout(row.run, 0);
       }}
-      className={`flex cursor-default items-center gap-2.5 rounded-[8px] px-2.5 text-[13px] text-fg-2 outline-none select-none data-highlighted:bg-hover data-highlighted:text-fg ${
+      className={`flex cursor-default items-center gap-2.5 rounded-md px-2.5 text-sm text-fg-2 outline-none select-none data-highlighted:bg-hover data-highlighted:text-fg ${
         row.image ? "h-11" : "h-9"
       }`}
     >
@@ -235,10 +234,10 @@ export function CommandMenu({ guildId, guilds }: { guildId: string; guilds: Guil
       )}
       <span dir="auto" className="min-w-0 flex-1 truncate">
         {row.label}
-        {row.detail ? <span className="ml-2 text-[12px] text-fg-3">{row.detail}</span> : null}
+        {row.detail ? <span className="ml-2 text-xs text-fg-3">{row.detail}</span> : null}
       </span>
       {row.selected ? <CheckIcon size={14} className="shrink-0 text-fg" /> : null}
-      {row.hint ? <span className="text-[12px] text-fg-3">{row.hint}</span> : null}
+      {row.hint ? <span className="text-xs text-fg-3">{row.hint}</span> : null}
     </CommandItem>
   );
 
@@ -251,7 +250,8 @@ export function CommandMenu({ guildId, guilds }: { guildId: string; guilds: Guil
       }}
     >
       <DialogBackdrop className="fixed inset-0 z-50 m-0 border-0 bg-black/40 p-0 transition-opacity duration-150 data-ending-style:opacity-0 data-starting-style:opacity-0 motion-reduce:transition-none" />
-      <DialogContent className="fixed inset-x-0 top-[round(down,14vh,1px)] bottom-auto z-50 mx-auto my-0 h-fit w-[560px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-[14px] border-0 bg-overlay p-0 shadow-(--shadow-float) outline-none transition-[scale,opacity] duration-150 ease-[var(--ease-out)] data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-100 data-starting-style:scale-[0.98] data-starting-style:opacity-0 motion-reduce:transition-none">
+      {/* Straight to the field: the first thing to focus would be the chip that widens a scoped search. */}
+      <DialogContent initialFocus="input" className="fixed inset-x-0 top-[round(down,14vh,1px)] bottom-auto z-50 mx-auto my-0 h-fit w-[560px] max-w-[calc(100vw-1.5rem)] overflow-hidden rounded-lg border-0 bg-overlay p-0 shadow-(--shadow-float) outline-none transition-[scale,opacity] duration-150 ease-[var(--ease-out)] data-ending-style:scale-[0.98] data-ending-style:opacity-0 data-ending-style:duration-100 data-starting-style:scale-[0.98] data-starting-style:opacity-0 motion-reduce:transition-none">
         <DialogTitle className="sr-only">{scope?.label ?? "Command menu"}</DialogTitle>
         <Command
           query={query}
@@ -267,7 +267,7 @@ export function CommandMenu({ guildId, guilds }: { guildId: string; guilds: Guil
                 aria-label={`Search everything instead of ${scope.label}`}
                 onClick={() => set({ scope: null })}
                 title="Search everything instead"
-                className="group !h-6 shrink-0 !gap-1 rounded-concentric-2 !pr-1 !pl-2 !text-[12px] text-fg-2 hover:text-fg"
+                className="group !h-6 shrink-0 !gap-1 rounded-concentric-2 !pr-1 !pl-2 !text-xs text-fg-2 hover:text-fg"
               >
                 {scope.label}
                 <CloseIcon size={11} className="text-fg-3 group-hover:text-fg-2" />
@@ -275,7 +275,6 @@ export function CommandMenu({ guildId, guilds }: { guildId: string; guilds: Guil
             ) : null}
             <CommandInput
               {...searchHints}
-              autoFocus
               onKeyDown={(e) => {
                 if (e.key === "Backspace" && !query && scope) {
                   e.preventDefault();
@@ -284,7 +283,7 @@ export function CommandMenu({ guildId, guilds }: { guildId: string; guilds: Guil
               }}
               placeholder={scope ? "Type to search…" : "Type a command or search…"}
               aria-label={scope?.label ?? "Search commands"}
-              className="h-full min-w-0 flex-1 bg-transparent text-[14px] placeholder:text-fg-3 focus-visible:outline-none"
+              className="h-full min-w-0 flex-1 bg-transparent text-sm placeholder:text-fg-3 focus-visible:outline-none"
             />
             {pending ? <span aria-hidden className="spinner !size-3.5 shrink-0" /> : null}
           </div>
@@ -296,7 +295,7 @@ export function CommandMenu({ guildId, guilds }: { guildId: string; guilds: Guil
               <>
                 {scopedRows.some((r) => r.group === "Results") ? (
                   <CommandGroup>
-                    <CommandGroupLabel className="px-2.5 pt-2.5 pb-1 text-[11.5px] font-medium text-fg-3">
+                    <CommandGroupLabel className="px-2.5 pt-2.5 pb-1 text-xs font-medium text-fg-3">
                       Results
                     </CommandGroupLabel>
                     {scopedRows.filter((r) => r.group === "Results").map(renderItem)}
@@ -314,7 +313,7 @@ export function CommandMenu({ guildId, guilds }: { guildId: string; guilds: Guil
             ) : (
               groups.map(([group, items]) => (
                 <CommandGroup key={group}>
-                  <CommandGroupLabel className="px-2.5 pt-2.5 pb-1 text-[11.5px] font-medium text-fg-3">
+                  <CommandGroupLabel className="px-2.5 pt-2.5 pb-1 text-xs font-medium text-fg-3">
                     {group}
                   </CommandGroupLabel>
                   {items.map(renderItem)}
@@ -343,20 +342,20 @@ export function SearchButton({
 }) {
   return (
     <div
-      className={`group relative flex h-7 min-w-0 items-center rounded-[7px] bg-raised hover:bg-overlay ${className}`}
+      className={`group relative flex h-7 min-w-0 items-center rounded-md bg-raised [@media(hover:hover)]:hover:bg-raised-hover ${className}`}
     >
       <Button
         variant="ghost"
         onClick={onOpen}
         aria-label={label}
-        className="!h-full min-w-0 flex-1 !justify-start !gap-2 !rounded-[7px] !bg-transparent !pr-1.5 !pl-2 text-left !text-[13px] !font-normal"
+        className="!h-full min-w-0 flex-1 !justify-start !gap-2 !rounded-md !bg-transparent !pr-1.5 !pl-2 text-left !text-sm !font-normal"
       >
         <SearchIcon size={14} className="shrink-0 text-fg-3" />
-        <span className={`min-w-0 flex-1 truncate ${query ? "text-fg" : "text-fg-3"}`}>{query || label}</span>
+        <span className={`min-w-0 flex-1 truncate ${query ? "text-fg" : "text-fg-2"}`}>{query || label}</span>
         {query ? null : (
-          <kbd className="hidden h-5 min-w-5 items-center justify-center rounded-concentric px-1 text-[11px] font-medium text-fg-3 shadow-[inset_0_0_0_1px_var(--color-line-strong)] sm:inline-flex">
-            /
-          </kbd>
+          <span className="max-sm:hidden">
+            <Kbd>/</Kbd>
+          </span>
         )}
       </Button>
       {query ? (

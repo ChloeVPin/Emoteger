@@ -4,7 +4,7 @@ import { useMemo } from "react";
 import { NAME_PATTERN, sanitizeName, uniqueName } from "@/lib/names";
 import type { GuildDetail, Pack } from "@/lib/types";
 import { Button } from "../button";
-import { ArrowUpRightIcon, DownloadIcon, PlusIcon } from "../icons";
+import { ArrowUpRightIcon, DownloadIcon } from "../icons";
 import { bulk } from "../manager/bulk";
 import { TileGrid, TileGridItem } from "../tile-grid-parts";
 
@@ -22,12 +22,11 @@ export function PackGrid({
   return (
     <TileGrid
       aria-label="Packs"
-      value={selected}
-      onValueChange={(next) => onSelect(typeof next === "string" ? next : null)}
-      className="grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(232px,1fr))] gap-2 p-1"
+      value={selected ? [selected] : []}
+      onValueChange={([next = null]) => onSelect(next)}
+      className="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-1"
     >
       {packs.map((pack, index) => {
-        const animated = pack.items.filter((i) => i.animated).length;
         const noun = pack.kind === "sticker" ? "sticker" : "emote";
         return (
           <li key={pack.id} className="flex min-w-0">
@@ -36,29 +35,27 @@ export function PackGrid({
               label={pack.title}
               aria-label={pack.title}
               index={index}
-              className="tile group flex h-full w-full flex-col gap-3 rounded-[16px] bg-surface p-2 pb-3 text-left"
+              className="tile flex h-full w-full flex-col rounded-lg p-1.5 text-left"
             >
-              <span className="grid h-[60px] shrink-0 grid-cols-6 place-items-center gap-1 rounded-concentric bg-bg px-2">
-                {pack.items.slice(0, 6).map((item) => (
+              <span className="grid h-20 w-full shrink-0 grid-cols-5 place-items-center gap-2 rounded-concentric bg-surface px-3">
+                {pack.items.slice(0, 5).map((item) => (
                   <img
                     key={`${item.source}:${item.id}`}
                     src={item.preview}
                     alt=""
                     loading="lazy"
                     draggable={false}
-                    className={`w-auto max-w-full object-contain ${pack.kind === "sticker" ? "h-9" : "h-7"}`}
+                    className="h-9 w-auto max-w-full object-contain"
                   />
                 ))}
               </span>
-              <span className="flex min-w-0 flex-1 flex-col px-1">
-                <span className="block truncate text-[14px] font-semibold">{pack.title}</span>
-                <span className="mt-0.5 line-clamp-2 block h-9 text-[12.5px] leading-[18px] text-fg-2">{pack.tagline}</span>
-                <span className="tabular mt-auto block pt-2 text-[12px] text-fg-3">
+              <span className="flex w-full items-baseline justify-between gap-3 px-1.5 pt-2.5">
+                <span className="min-w-0 truncate font-semibold">{pack.title}</span>
+                <span className="tabular shrink-0 text-xs text-fg-3">
                   {pack.items.length} {pack.items.length === 1 ? noun : `${noun}s`}
-                  {animated && animated < pack.items.length ? ` · ${animated} animated` : ""}
-                  {animated === pack.items.length ? " · all animated" : ""}
                 </span>
               </span>
+              <span className="px-1.5 pt-0.5 pb-1.5 text-xs text-fg-2">{pack.tagline}</span>
             </TileGridItem>
           </li>
         );
@@ -120,7 +117,7 @@ export function PackDetails({
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4 [scrollbar-width:thin]">
         <div>
-          <h2 className="display text-[17px] font-semibold">{pack.title}</h2>
+          <h2 className="display text-md font-semibold">{pack.title}</h2>
           <p className="mt-1 text-fg-2">{pack.tagline}</p>
         </div>
 
@@ -136,7 +133,7 @@ export function PackDetails({
                   href={item.page}
                   target="_blank"
                   rel="noreferrer"
-                  className="grid aspect-square place-items-center rounded-[8px] bg-bg hover:bg-raised"
+                  className="grid aspect-square place-items-center rounded-md bg-bg hover:bg-raised"
                 >
                   <img
                     src={item.preview}
@@ -151,7 +148,7 @@ export function PackDetails({
           })}
         </ul>
 
-        <div className="flex flex-col gap-2.5 text-[13px] leading-[19px] text-fg-2">
+        <div className="flex flex-col gap-2.5 text-sm text-fg-2">
           {pack.lore.map((p) => (
             <p key={p}>{p}</p>
           ))}
@@ -159,14 +156,14 @@ export function PackDetails({
 
         {pack.sources.length ? (
           <div className="flex flex-col gap-1">
-            <span className="text-[12px] font-medium text-fg-3">Sources</span>
+            <span className="text-xs font-medium text-fg-3">Sources</span>
             {pack.sources.map((s) => (
               <a
                 key={s.url}
                 href={s.url}
                 target="_blank"
                 rel="noreferrer"
-                className="flex items-center gap-1 text-[12px] text-fg-3 hover:text-fg-2"
+                className="flex items-center gap-1 text-xs text-fg-3 hover:text-fg-2"
               >
                 <span className="truncate">{s.label}</span>
                 <ArrowUpRightIcon size={11} className="shrink-0" />
@@ -178,12 +175,11 @@ export function PackDetails({
 
       <div className="border-t border-line p-4">
         {skipped || room ? (
-          <p className={`mb-2.5 text-[12px] ${room ? "text-danger" : "text-fg-3"}`}>
+          <p className={`mb-2.5 text-xs ${room ? "text-danger" : "text-fg-3"}`}>
             {room ?? `${skipped} already in your server will be skipped.`}
           </p>
         ) : null}
-        <Button variant="sun" className="w-full" disabled={!toAdd.length || Boolean(room) || busy} onClick={add}>
-          <PlusIcon size={15} />
+        <Button variant="primary" className="w-full" disabled={!toAdd.length || Boolean(room) || busy} onClick={add}>
           {toAdd.length ? `Add ${toAdd.length} ${toAdd.length === 1 ? noun : `${noun}s`}` : "All added"}
         </Button>
         <Button

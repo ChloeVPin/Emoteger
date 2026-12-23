@@ -9,21 +9,10 @@ import { Button } from "../button";
 import { CloseIcon, CopyIcon, DownloadIcon, LinkIcon } from "../icons";
 import { SwapIcon, copyText, useFlash } from "./copy-button";
 import { HoldToDelete } from "./hold-button";
-import { FORMAT_LABEL, type KindConfig } from "./kinds";
+import { FORMAT_LABEL, type KindConfig, downloadOne } from "./kinds";
 import type { Fields, Item } from "./types";
 
-async function download(cfg: KindConfig, item: Item) {
-  try {
-    const res = await fetch(cfg.downloadUrl(item));
-    if (!res.ok) throw new Error();
-    const href = URL.createObjectURL(await res.blob());
-    const a = Object.assign(document.createElement("a"), { href, download: cfg.downloadName(item) });
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(href), 1000);
-  } catch {
-    toast.error("Couldn't download");
-  }
-}
+const download = (cfg: KindConfig, item: Item) => downloadOne(cfg, item).catch(() => void toast.error("Couldn't download"));
 
 function status(item: Item) {
   if (item.managed) return "Managed by an integration";
@@ -36,7 +25,7 @@ function Row({ label, value, mono, copy }: { label: string; value: string; mono?
   const content = (
     <>
       <span className="w-[76px] shrink-0 text-left font-normal text-fg-3">{label}</span>
-      <span title={value} className={`min-w-0 flex-1 truncate text-left font-normal text-fg ${mono ? "font-mono text-[12px]" : ""}`}>
+      <span title={value} className={`min-w-0 flex-1 truncate text-left font-normal text-fg ${mono ? "font-mono text-xs" : ""}`}>
         {value}
       </span>
       {copy !== undefined ? (
@@ -49,13 +38,13 @@ function Row({ label, value, mono, copy }: { label: string; value: string; mono?
       ) : null}
     </>
   );
-  const shape = "flex h-8 w-full min-w-0 items-center gap-2 rounded-[8px] px-2";
+  const shape = "flex h-8 w-full min-w-0 items-center gap-2 rounded-md px-2";
   return copy !== undefined ? (
     <Button
       variant="ghost"
       aria-label={`Copy ${label.toLowerCase()}, ${value}`}
       onClick={() => copyText(copy, flash)}
-      className={`${shape} group !justify-start !px-2 !text-[13px]`}
+      className={`${shape} group !justify-start !px-2 !text-sm`}
     >
       {content}
     </Button>
@@ -120,10 +109,10 @@ function EditRow({
               requestAnimationFrame(() => input.blur());
             }
           }}
-          className="-mx-1.5 h-8 w-[calc(100%+0.75rem)] rounded-[6px] bg-transparent px-1.5 text-ellipsis text-fg placeholder:text-fg-3 hover:bg-hover focus:bg-raised focus:shadow-[inset_0_0_0_1.5px_var(--color-sun)] focus-visible:outline-none aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger)]"
+          className="-mx-1.5 h-8 w-[calc(100%+0.75rem)] rounded-sm bg-transparent px-1.5 text-ellipsis text-fg placeholder:text-fg-3 hover:bg-hover focus:bg-raised focus:shadow-[inset_0_0_0_1.5px_var(--color-fg)] focus-visible:outline-none aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger)]"
         />
         {!ok ? (
-          <FieldError match className="pb-1 text-[12px] text-danger">
+          <FieldError match className="pb-1 text-xs text-danger">
             {hint}
           </FieldError>
         ) : null}
@@ -174,8 +163,9 @@ export function Inspector({
   };
 
   return (
-    <div className="flex flex-col p-4">
-      <div className="relative grid aspect-[4/3] max-h-[200px] w-full place-items-center overflow-hidden rounded-[12px] bg-surface">
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-width:thin]">
+      <div className="relative grid aspect-[4/3] max-h-[200px] w-full place-items-center overflow-hidden rounded-lg bg-surface">
         {src ? (
           <img
             src={src}
@@ -230,15 +220,15 @@ export function Inspector({
               requestAnimationFrame(() => input.blur());
             }
           }}
-          className="display -mx-2 h-8 w-[calc(100%+1rem)] rounded-[8px] bg-transparent px-2 pr-8 text-[15px] font-semibold text-ellipsis enabled:hover:bg-hover focus:bg-raised focus:shadow-[inset_0_0_0_1.5px_var(--color-sun)] focus-visible:outline-none aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger)]"
+          className="display -mx-2 h-8 w-[calc(100%+1rem)] rounded-md bg-transparent px-2 pr-8 text-md font-semibold text-ellipsis enabled:hover:bg-hover focus:bg-raised focus:shadow-[inset_0_0_0_1.5px_var(--color-fg)] focus-visible:outline-none aria-invalid:shadow-[inset_0_0_0_1.5px_var(--color-danger)]"
         />
         {saving ? <span aria-hidden className="spinner absolute top-4 right-0 !size-3.5 -translate-y-1/2" /> : null}
         {dirty && !valid ? (
-          <FieldError match className="mt-1 text-[12px] text-danger">
+          <FieldError match className="mt-1 text-xs text-danger">
             {cfg.nameHint}
           </FieldError>
         ) : note ? (
-          <FieldDescription className="mt-1 text-[12px] text-fg-3">{note}</FieldDescription>
+          <FieldDescription className="mt-1 text-xs text-fg-3">{note}</FieldDescription>
         ) : null}
       </Field>
 
@@ -269,34 +259,26 @@ export function Inspector({
         {item.id ? <Row label="ID" value={item.id} mono copy={item.id} /> : null}
       </div>
 
-      <div className="mt-4 grid grid-cols-2 gap-2">
-        <Button
-          variant="quiet"
-          disabled={!item.id}
-          onClick={() => copyText(cfg.downloadUrl(item), flashLink)}
-          className="min-w-0"
-        >
-          <SwapIcon done={linkCopied} icon={<LinkIcon size={15} className="text-fg-3" />} />
-          <span className="truncate">Copy link</span>
-        </Button>
-        <Button
-          variant="quiet"
-          disabled={!item.id}
-          pendingAnnouncement="Downloading"
-          onClick={() => download(cfg, item)}
-          className="min-w-0"
-        >
-          <DownloadIcon size={15} className="shrink-0 text-fg-3" />
-          <span className="truncate">Download</span>
-        </Button>
       </div>
 
-      <div className="mt-2">
-        <HoldToDelete
-          disabled={locked}
-          confirm={`Deletes ${cfg.quote(item.name)}`}
-          onConfirm={() => onDelete(item.key)}
-        />
+      <div className="flex flex-col gap-2 border-t border-line p-4">
+        <div className="grid grid-cols-2 gap-2">
+          <Button variant="quiet" disabled={!item.id} onClick={() => copyText(cfg.downloadUrl(item), flashLink)} className="min-w-0">
+            <SwapIcon done={linkCopied} icon={<LinkIcon size={15} className="text-fg-3" />} />
+            <span className="truncate">Copy link</span>
+          </Button>
+          <Button
+            variant="quiet"
+            disabled={!item.id}
+            pendingAnnouncement="Downloading"
+            onClick={() => download(cfg, item)}
+            className="min-w-0"
+          >
+            <DownloadIcon size={15} className="shrink-0 text-fg-3" />
+            <span className="truncate">Download</span>
+          </Button>
+        </div>
+        <HoldToDelete disabled={locked} confirm={`Deletes ${cfg.quote(item.name)}`} onConfirm={() => onDelete(item.key)} />
       </div>
     </div>
   );
